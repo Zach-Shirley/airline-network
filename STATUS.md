@@ -15,11 +15,18 @@
 - A real phone, Safari or Firefox, the sound by ear, a person playing for an hour.
 - Test browsers crashed four times early on while the PC was short of memory, once before the page had loaded. Not seen since. Cause taken to be memory, not proven.
 
+## Added after the first release (local, waiting for Foundry to publish)
+- **Know-how:** Career and Rush goals, contracts and scenario medals earn points for eight lasting upgrades. Scenarios and Relaxed never use them. Owning everything helps but doesn't make anyone unbeatable: 5 of 12 simulated careers still ended before 30 minutes.
+- **Contracts** from 20 joined airports: refuse, take, or take double. A failed one costs money and its crowd goes home.
+- **Hub closures** from 60 joined airports, after a 30 second warning. Simulated players who ignore the warning start losing stars at about 160 airports. Those who prepare don't. Careless and slow players never grow big enough to see one.
+- Tried and dropped: a December rush. It made strong airlines richer and finished weak ones sooner.
+- Checked: 16 rules tests, `tools/late.mjs` at desktop and phone size, `tools/paths.mjs`. Speed at 500 airports has not been measured again since.
+
 ## Rough or next
-- Once a player is well ahead late in a career, danger is low. Quick simulated players rarely lose a star.
-- One giant hub works well for the first 12 minutes or so; whether hubs against direct routes feels like a real choice needs a person.
-- No upgrades that carry over between games yet.
+- Hub closures cost a leading player a star now and then, but star loss alone rarely ends a big career.
+- Some simulated careers fall apart within a minute in the middle game (Japan is the usual one).
 
 ## Needs a person
 - Is the first ten minutes fun, and is the pressure right?
+- Do hub closures and contracts feel tense or annoying?
 - Are the colours and map to his taste?

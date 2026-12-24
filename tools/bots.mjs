@@ -1,13 +1,13 @@
 // Simulated players. Each looks at the game every `every` seconds and can do only a few things per look, like a person.
 export const STYLES = {
-  hub: { every: 4, acts: 2, link: 'hub', text: 'one main hub per country, hubs joined' },
-  direct: { every: 4, acts: 2, link: 'near', extra: .35, text: 'joins neighbours, then adds direct routes for busy pairs' },
+  hub: { every: 4, acts: 2, link: 'hub', deal: 1, text: 'one main hub per country, hubs joined' },
+  direct: { every: 4, acts: 2, link: 'near', extra: .35, deal: 2, text: 'joins neighbours, then adds direct routes for busy pairs' },
   expander: { every: 4, acts: 2, link: 'hub', grab: 1.05, text: 'buys countries as soon as it can' },
   careful: { every: 4, acts: 2, link: 'smart', keep: 1500, text: 'keeps cash back, upgrades early' },
   slow: { every: 14, acts: 2, link: 'near', text: 'looks every 14 seconds' },
   novice: { every: 9, acts: 1, link: 'random', late: true, text: 'connects at random, reacts late' },
   calm: { every: 6, acts: 1, link: 'smart', bulk: true, text: 'ten actions a minute' },
-  person: { every: 4, acts: 1, link: 'smart', bulk: true, text: 'fifteen actions a minute, never pausing to think' },
+  person: { every: 4, acts: 1, deal: 1, prep: true, link: 'smart', bulk: true, text: 'fifteen actions a minute, never pausing to think' },
   managers: { every: 6, acts: 2, link: 'smart', office: true, text: 'buys managers early' },
 };
 
@@ -36,6 +36,8 @@ export function makeBot(name, seed = 1) {
     let acts = S.acts;
     const keep = S.keep && g.time > 90 ? Math.min(S.keep, 200 + g.time) : 0;
     const did = ok => { if (ok) acts--; return ok; };
+    if (g.deal && !g.deal.on) { if (S.deal && g.stars > 3 && g.ports.filter(p => g.crowd[p] > 10).length < 2) g.accept(S.deal); else g.refuse(); }
+    if (S.prep && acts && g.shut && !g.shut.on && g.total[g.shut.city] * 2.2 > g.room(g.shut.city) * .4) did(g.buyRoom(g.shut.city)); // gets a hub ready during the warning
     // 1. new airports, then anything about to close
     for (const u of g.ports) { if (!acts) return; if (!g.adj[u].length) { const v = linkFor(g, u); if (v >= 0) did(g.addRoute(u, v)); } }
     const hot = g.ports.filter(p => g.total[p] > g.room(p) * (S.late ? 1 : .8) && g.adj[p].length).sort((a, b) => g.crowd[b] - g.crowd[a]);

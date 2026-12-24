@@ -25,13 +25,16 @@ Then open http://127.0.0.1:5395/. There is no build step and nothing to install 
 - **Network** lists what is packed and upgrades all of it with one press. **Head Office** has company-wide improvements, and managers who do routine work for you.
 - Keys: Space pause, 1 to 3 speed, C connect, N network, M countries, H head office, G goals, F show everything, Esc close.
 - Career, Relaxed (you can't lose), Rush, and six scenarios with medals. 18 career goals.
+- Goals, contracts and medals earn know-how, which buys lasting upgrades for your next Career or Rush game.
+- Big airlines get contract offers to take or leave, and their busiest hubs sometimes shut for repairs after a warning.
 - Saves by itself every 20 seconds (every minute in very large games) and keeps the save before as a backup. Menu has saving to and loading from a file.
 
 ## How it works
 
 - `src/sim.js` holds every rule and no page code. People are grouped by destination, not simulated one by one. Each destination has a shortest-path table, refreshed a few at a time, that counts flight time, changes and queues. Travellers also accept slightly longer ways round a queue, but only if each flight brings them strictly nearer the end, so nobody goes in circles.
 - `src/render.js` draws with WebGL 2. Land is redrawn only when the map moves, with a simpler coastline from far out.
-- `src/goals.js` has goals, modes and scenarios.
+- `src/goals.js` has goals, modes and scenarios. `src/skills.js` has know-how, the points and upgrades kept between games.
+- Contracts start at 20 joined airports and hub closures at 60, both in `src/sim.js`. `node tools/shuts.mjs hub Japan` shows what each closure does to a simulated airline.
 - `npm test` runs the rules tests. `sh tools/both.sh 2 40` plays simulated games in several styles, `node tools/goals.mjs` times the scenarios, `bash ../render-turn.sh airline node tools/big.mjs 500` measures speed at full size.
 - Browser tools open Chrome through `tools/browser.mjs`: muted and at Idle priority. Run one at a time. The speed tools (`big`, `stages`, `idle`) need normal priority, so they only run during a `render-turn.sh` turn. Frame times from other tools mean nothing at Idle.
 

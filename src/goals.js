@@ -26,9 +26,9 @@ export const GOALS = [
   { text: 'Join 400 airports in one network', need: 400, now: linkedAirports, reward: 0 },
 ];
 export const MODES = {
-  career: { name: 'Career', text: 'Five stars of trust. An overcrowded airport costs one.', opts: {} },
-  relaxed: { name: 'Relaxed', text: 'Slower growth, and you can’t lose.', opts: { growth: .5, demand: .85, cash: 2500 } },
-  rush: { name: 'Rush', text: 'Half as many people again, from the first minute.', opts: { demand: 1.5, growth: 1.25, cash: 2500 } },
+  career: { name: 'Career', text: 'Five stars of trust. An overcrowded airport costs one.', opts: { shuts: true, deals: true } },
+  relaxed: { name: 'Relaxed', text: 'Slower growth, and you can’t lose.', opts: { growth: .5, demand: .85, cash: 2500, deals: true } },
+  rush: { name: 'Rush', text: 'Half as many people again, from the first minute.', opts: { demand: 1.5, growth: 1.25, cash: 2500, shuts: true, deals: true } },
 };
 // gold and silver are minutes of game time
 export const SCENARIOS = [
@@ -41,9 +41,9 @@ export const SCENARIOS = [
 ];
 export const medal = (sc, minutes) => minutes <= sc.gold ? 'gold' : minutes <= sc.silver ? 'silver' : 'bronze';
 export const findCountry = (world, n) => world.countries.findIndex(c => c.name === n);
-export function newGame(Game, world, mode, start, seed) {
+export function newGame(Game, world, mode, start, seed, perks) { // perks: lasting upgrades, for Career and Rush only
   const sc = SCENARIOS.find(s => s.id === mode), m = MODES[mode];
-  const g = new Game(world, { mode: mode === 'relaxed' ? 'relaxed' : 'career', kind: mode, seed, ...(sc || m).opts, start: sc ? sc.starts.map(n => findCountry(world, n)) : start }); g.extra = { goal: 0, won: null }; return g;
+  const g = new Game(world, { mode: mode === 'relaxed' ? 'relaxed' : 'career', kind: mode, seed, ...(sc || m).opts, ...(perks && (mode === 'career' || mode === 'rush') ? { perks: { ...perks } } : {}), start: sc ? sc.starts.map(n => findCountry(world, n)) : start }); g.extra = { goal: 0, won: null }; return g;
 }
 // Call about once a second. Pays goal rewards; returns what just happened, if anything.
 export function checkGoals(g) {

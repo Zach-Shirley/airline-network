@@ -7,6 +7,7 @@ export const SEATS = [12, 20, 32, 50, 80, 120, 180, 260];
 export const SPEEDS = 6;
 export const PATIENCE = 60;         // seconds an airport may stay overcrowded
 export const STARS = 5;
+export const DEAL_SIZE = 20, SHUT_SIZE = 60, SHUT_ROOM = .4; // airports joined in one network before contracts and hub closures begin
 const CHANGE = 3;                   // seconds of dislike for each extra flight
 const SLACK = 4;                    // a traveller takes a flight at most this much worse than the best way
 const WAITCAP = 25;
@@ -43,8 +44,9 @@ export class Game {
     this.vec = new Float64Array(N * 3); for (const c of this.city) { const a = c.lat * Math.PI / 180, o = c.lon * Math.PI / 180; this.vec.set([Math.cos(a) * Math.cos(o), Math.cos(a) * Math.sin(o), Math.sin(a)], c.id * 3); }
     this.byCountry = world.countries.map(() => []); for (const c of this.city) this.byCountry[c.c].push(c.id);
     this.opts = { mode: 'career', seed: 1, start: null, cash: 1500, demand: 1, growth: 1, openEvery: 1, ...opts };
+    this.perk = { cash: 0, route: 0, gate: 0, room: 0, land: 0, boss: 0, third: 0, star: 0, ...this.opts.perks }; this.maxStars = STARS + this.perk.star;
     this.rs = (this.opts.seed * 2654435761) >>> 0 || 1;
-    this.time = 0; this.tick = 0; this.cash = this.opts.cash; this.stars = STARS; this.starTimer = 0; this.over = null; this.redTime = 0; this.calmUntil = 0;
+    this.time = 0; this.tick = 0; this.cash = this.opts.cash + 600 * this.perk.cash; this.stars = this.maxStars; this.starTimer = 0; this.over = null; this.redTime = 0; this.calmUntil = 0;
     this.open = new Uint8Array(N); this.level = new Uint8Array(N); this.total = new Int32Array(N); this.crowd = new Float32Array(N); this.grace = new Float32Array(N); this.born = new Float32Array(N); this.acc = new Float32Array(N); this.ptr = new Int32Array(N);
     this.W = new Int32Array(N * N); this.F = new Float64Array(N * N);
     this.D = new Float32Array(N * N).fill(Infinity); this.next = new Int32Array(N * N).fill(-1);
@@ -58,7 +60,7 @@ export class Game {
     this.stat = { made: 0, delivered: 0, left: 0, legs: 0, flights: 0, earned: 0, flightCost: 0, spent: 0, closures: 0, km: 0, cross: 0 };
     this.perMin = { t: 0, earned: 0, cost: 0, pax: 0, incomeRate: 0, costRate: 0, paxRate: 0 };
     this.dirty = []; this.dirtyMark = new Uint8Array(N); this.refresh = 0; this.qref = 0;
-    this.event = null; this.eventAt = 90; this.log = []; this.version = 0; // version changes when the network's shape changes
+    this.deal = null; this.dealAt = 420; this.shut = null; this.shutAt = 0; this.lastShut = -1; this.event = null; this.eventAt = 90; this.log = []; this.version = 0; // version changes when the network's shape changes
     this.heap = new Heap(20000); this.near = new Float64Array(N); this.via = new Int32Array(N);
     this.want = Array.from({ length: N }, () => []); this.listed = new Uint8Array(N * N); // want[u]: destinations people at u may be waiting for
     this.edge = new Float64Array(256); // cost of each route from its a end and its b end
@@ -68,7 +70,7 @@ export class Game {
   say(type, data) { this.log.push({ type, t: this.time, ...data }); if (this.log.length > 60) this.log.shift(); this.onEvent?.(type, data); }
 
   // ---------- setup ----------
-  begin(starts) { for (const c of [].concat(starts)) { this.take(c); } this.schedule(); }
+  begin(starts) { for (const c of [].concat(starts)) { this.take(c); if (this.perk.third && this.unopened[c].length) this.openPort(this.unopened[c].shift()); } this.schedule(); }
   take(c) { this.has[c] = 1; this.owned.push(c); const n = Math.min(2, this.unopened[c].length); for (let i = 0; i < n; i++) this.openPort(this.unopened[c].shift()); }
   openPort(id) {
     if (this.open[id]) return; this.open[id] = 1; this.born[id] = this.time; this.ports.push(id); this.version++;
@@ -85,16 +87,17 @@ export class Game {
   }
 
   // ---------- prices ----------
-  countryPrice(c) { const n = this.byCountry[c].length; if (!n) return Infinity; return Math.round(550 * Math.pow(n, .75) * Math.pow(1 + .45 * Math.max(0, this.owned.length - 1), 2.2) / 50) * 50; }
+  countryPrice(c) { const n = this.byCountry[c].length; if (!n) return Infinity; return Math.round(550 * Math.pow(n, .75) * Math.pow(1 + .45 * Math.max(0, this.owned.length - 1), 2.2) * (1 - .07 * this.perk.land) / 50) * 50; }
   km(a, b) { const v = this.vec, i = a * 3, j = b * 3, x = v[i] - v[j], y = v[i + 1] - v[j + 1], z = v[i + 2] - v[j + 2]; return 12742 * Math.asin(Math.min(1, Math.sqrt(x * x + y * y + z * z) / 2)); }
-  routePrice(a, b) { const km = this.km(a, b); return round5((120 + .22 * km) * (this.city[a].c === this.city[b].c ? 1 : 1.3) + planePrice(0, km)); }
+  routePrice(a, b) { const km = this.km(a, b); return round5(((120 + .22 * km) * (this.city[a].c === this.city[b].c ? 1 : 1.3) + planePrice(0, km)) * (1 - .06 * this.perk.route)); }
   planeCost(r) { return round5(planePrice(r.seat, r.km)); }
   seatCost(r) { return r.seat + 1 >= SEATS.length ? Infinity : round5(100 + r.n * 1.1 * (planePrice(r.seat + 1, r.km) - planePrice(r.seat, r.km))); }
   speedCost(r) { return r.spd + 1 >= SPEEDS ? Infinity : round5((120 + .05 * r.km) * (r.spd + 1) + r.n * 60 * Math.pow(SEATS[r.seat] / 12, .7) * (r.spd + 1)); }
-  roomAt(l) { return Math.round(40 * Math.pow(1.45, l) * (1 + .15 * this.office.room)); }
-  room(id) { return this.roomAt(this.level[id]); }
+  roomAt(l) { return Math.round(40 * Math.pow(1.45, l) * (1 + .15 * this.office.room) * (1 + .08 * this.perk.room)); }
+  room(id) { return this.shut?.on && this.shut.city === id ? Math.round(this.roomAt(this.level[id]) * SHUT_ROOM) : this.roomAt(this.level[id]); }
+  shutNow(id) { return !!this.shut?.on && this.shut.city === id; }
   roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(170 * Math.pow(1.78, this.level[id])); }
-  officeCost(id) { const o = OFFICE.find(x => x.id === id), l = this.office[id]; return l >= o.max ? Infinity : Math.round(o.cost * Math.pow(LEVELCOST, l) / 100) * 100; }
+  officeCost(id) { const o = OFFICE.find(x => x.id === id), l = this.office[id]; return l >= o.max ? Infinity : Math.round(o.cost * Math.pow(LEVELCOST, l) * (o.manager ? 1 - .25 * this.perk.boss : 1) / 100) * 100; }
   pay(v) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; return true; }
 
   // ---------- player actions (each returns true when it happened) ----------
@@ -116,7 +119,7 @@ export class Game {
   sellPlane(r) { if (r.n < 2) return false; const i = this.pl.findIndex(p => p.r === r.id); this.unload(this.pl[i], r); this.pl.splice(i, 1); r.n--; this.cash += round5(this.planeCost(r) * .5); return true; }
   buySeats(r) { const c = this.seatCost(r); if (!this.pay(c)) return false; r.seat++; r.spent += c; return true; }
   buySpeed(r) { const c = this.speedCost(r); if (!this.pay(c)) return false; r.spd++; r.spent += c; this.setWait(r, 0); this.setWait(r, 1); this.markAll(); return true; }
-  buyRoom(id) { if (!this.open[id] || !this.pay(this.roomCost(id))) return false; this.level[id]++; return true; }
+  buyRoom(id) { if (!this.open[id] || this.shutNow(id) || !this.pay(this.roomCost(id))) return false; this.level[id]++; return true; }
   buyOffice(id) { if (!this.pay(this.officeCost(id))) return false; this.office[id]++; if (id === 'speed' || id === 'board') for (const r of this.routes) if (r) { this.setWait(r, 0); this.setWait(r, 1); } if (id === 'mPlan') this.planSoon = this.ports.filter(p => !this.adj[p].length); return true; }
   refund(r) { return round5(r.spent * .4); }
   unload(p, r) { const to = p.st ? (p.dir ? r.b : r.a) : (p.dir ? r.a : r.b); for (let i = 0; i < p.d.length; i++) this.arrive(to, p.d[i], p.c[i], p.f[i]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; }
@@ -131,12 +134,12 @@ export class Game {
 
   // ---------- routing: one shortest-path table per destination ----------
   flightTime(r) { return 1 + r.km / (250 * (1 + .25 * r.spd) * (1 + .1 * this.office.speed)); }
-  gateTime() { return 1.6 * Math.pow(.85, this.office.board); }
+  gateTime() { return 1.6 * Math.pow(.85, this.office.board) * Math.pow(.93, this.perk.gate); }
   flightCost(r) { return (8 + .072 * r.km) * Math.pow(SEATS[r.seat] / 12, .82) * (1 - .1 * this.office.fuel); }
   perSec(r) { return r.n * SEATS[r.seat] / (2 * (this.flightTime(r) + this.gateTime())); } // seats per second, each way
   setWait(r, dir) { r.pace = 1 / this.flightTime(r); const cyc = 2 * (this.flightTime(r) + this.gateTime()), target = Math.min(WAITCAP, cyc / r.n / 2 + r.q[dir] / this.perSec(r)); r.w[dir] += (target - r.w[dir]) * (r.w[dir] ? .3 : 1);
     if (this.edge.length < r.id * 2 + 2) { const e = new Float64Array(this.edge.length * 2); e.set(this.edge); this.edge = e; } this.edge[r.id * 2 + dir] = this.cost(r, dir ? r.b : r.a); }
-  cost(r, from) { return this.flightTime(r) + CHANGE + r.w[r.a === from ? 0 : 1]; }
+  cost(r, from) { const S = this.shut; return this.flightTime(r) + CHANGE + r.w[r.a === from ? 0 : 1] + (S?.on && (r.a === S.city || r.b === S.city) ? Math.max(0, S.to - this.time) : 0); }
   relabel() {
     const { comp, ports } = this; for (const p of ports) comp[p] = -1; this.comps = new Map(); let k = 0;
     for (const s of ports) if (comp[s] < 0) {
@@ -165,7 +168,7 @@ export class Game {
   // ---------- people ----------
   add(u, d, n, f) { const k = u * this.N + d; this.W[k] += n; this.F[k] += f; this.total[u] += n; if (!this.listed[k]) { this.listed[k] = 1; this.want[u].push(d); } }
   arrive(u, d, n, f) {
-    if (u === d) { this.cash += f; const s = this.stat, m = this.perMin; s.delivered += n; s.earned += f; m.earned += f; m.pax += n; this.gain?.(u, f); } else this.add(u, d, n, f);
+    if (u === d) { this.cash += f; const s = this.stat, m = this.perMin; s.delivered += n; if (this.deal?.on && this.deal.city === u) this.deal.got += n; s.earned += f; m.earned += f; m.pax += n; this.gain?.(u, f); } else this.add(u, d, n, f);
   }
   rate(id) { // new people per second
     const c = this.city[id], age = (this.time - this.born[id]) / 60, y = this.time / 60;
@@ -213,7 +216,7 @@ export class Game {
     for (let i = 0, k = Math.ceil(n / 6); i < k; i++) this.countQueues(P[this.qref++ % n]);
     if (this.tick % 2 === 0) for (let i = 0, k = Math.ceil(n / 60); i < k; i++) this.mark(P[this.refresh++ % n]);
     if (this.upcoming && this.time >= this.upcoming.at) { const id = this.upcoming.city, l = this.unopened[this.city[id].c]; l.splice(l.indexOf(id), 1); this.openPort(id); this.schedule(); }
-    this.crowds(dt); this.fly(dt); this.events();
+    this.crowds(dt); this.fly(dt); this.events(); this.shutdowns(); this.deals(dt);
     if (this.tick % 10 === 0) this.managers();
     this.money(dt);
   }
@@ -224,20 +227,21 @@ export class Game {
       const full = this.total[u] / this.room(u);
       if (full > 1) { this.crowd[u] += dt * calm * Math.min(1.6, .6 + .4 * full); if (this.crowd[u] >= limit) this.close(u); } else if (this.crowd[u] > 0) this.crowd[u] = Math.max(0, this.crowd[u] - dt * 2);
     }
-    if (this.stars < STARS && this.opts.mode !== 'relaxed') { this.starTimer += dt; if (this.starTimer >= 6 * MONTH) { this.starTimer = 0; this.stars++; this.say('star', {}); } }
+    if (this.stars < this.maxStars && this.opts.mode !== 'relaxed') { this.starTimer += dt; if (this.starTimer >= 6 * MONTH) { this.starTimer = 0; this.stars++; this.say('star', {}); } }
   }
   patience() { return PATIENCE * (1 + .2 * this.office.calm); }
   close(u) {
-    this.crowd[u] = 0; this.grace[u] = 25; this.calmUntil = this.time + 25; const gone = this.giveUp(u, .35); this.stat.closures++; if (this.opts.mode !== 'relaxed') { this.stars--; this.starTimer = 0; } this.say('closed', { city: u, gone });
+    this.crowd[u] = 0; this.grace[u] = 25; this.calmUntil = this.time + 25; const gone = this.giveUp(u, .35); this.stat.closures++; if (this.deal?.on) this.deal.failed = true; // the extra crowd stops too, so one bad contract can't take every star
+    if (this.opts.mode !== 'relaxed') { this.stars--; this.starTimer = 0; } this.say('closed', { city: u, gone });
     if (this.stars <= 0) this.end('crowds');
   }
   end(why) { this.over = why; this.say('over', { why }); }
   fly(dt) {
-    const gate = this.gateTime(), storm = this.event?.kind === 'storm' && this.event.on;
+    const gate = this.gateTime(), shut = this.shut?.on ? this.shut.city : -1, storm = this.event?.kind === 'storm' && this.event.on;
     for (let i = 0; i < this.pl.length; i++) {
       const p = this.pl[i], r = this.routes[p.r];
       if (p.st) {
-        if ((p.wait -= dt) > 0) continue; this.board(p, r); const cap = SEATS[r.seat];
+        if ((p.wait -= dt) > 0 || r.a === shut || r.b === shut) continue; this.board(p, r); const cap = SEATS[r.seat];
         // A nearly empty plane holds a while for more people, unless people wait at the other end.
         if (p.n < cap * .35 && p.held < 8 && !(r.q[p.dir ? 0 : 1] > cap * .6)) { p.held += .5; p.wait = .5; continue; }
         p.held = 0; p.st = 0; p.t = 0; const c = this.flightCost(r); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
@@ -258,6 +262,50 @@ export class Game {
     this.event = this.rnd() < .6 && this.adj[u].length ? { kind: 'festival', city: u, from, to: from + 40, on: false } : { kind: 'storm', c: this.city[u].c, from, to: from + 25, on: false };
     this.say('eventSoon', { e: this.event });
   }
+
+  // ---------- big airlines only: the busiest hubs shut now and then, and contracts to take or leave ----------
+  joined() { let n = 0; for (const c of this.comps.values()) n = Math.max(n, c.list.length); return n; }
+  // A hub shuts for longer the bigger the network is. People go round it if there is another way, so spare routes are the answer, not only money.
+  shutdowns() {
+    if (!this.opts.shuts) return; const S = this.shut;
+    if (!S) {
+      if (this.time < this.shutAt) return; const n = this.joined(); if (n < SHUT_SIZE) { this.shutAt = this.time + 15; return; }
+      const l = this.ports.filter(p => p !== this.lastShut && this.adj[p].length > 2).sort((a, b) => this.adj[b].length - this.adj[a].length).slice(0, 3); if (!l.length) { this.shutAt = this.time + 15; return; }
+      const u = l[Math.floor(this.rnd() * l.length)], from = this.time + 30; this.shut = { city: u, from, to: from + Math.min(95, 35 + .5 * (n - SHUT_SIZE)), on: false }; this.lastShut = u; this.say('shutSoon', { s: this.shut }); return;
+    }
+    if (!S.on && this.time >= S.from) { S.on = true; this.reprice(S.city); this.say('shutOn', { s: S }); }
+    if (S.on && this.time >= S.to) { this.shut = null; this.shutAt = this.time + Math.max(45, 105 - .4 * (this.joined() - SHUT_SIZE)) + this.rnd() * 40; this.reprice(S.city); this.say('shutEnd', { s: S }); }
+  }
+  reprice(u) { for (const id of this.adj[u]) { this.setWait(this.routes[id], 0); this.setWait(this.routes[id], 1); } this.markAll(); }
+  deals(dt) {
+    const D = this.deal; if (!this.opts.deals) return;
+    if (!D) { if (this.time >= this.dealAt) this.offer(); return; }
+    if (!D.on) { if (this.time >= D.until) this.refuse(); return; }
+    if (D.failed || this.time >= D.until || D.need && D.got >= D.need) { const won = !D.failed && (!D.need || D.got >= D.need); this.cash += won ? D.pay * D.size2 : -D.fine; if (!won) this.disperse(D); else (this.extra ||= {}).know = (this.extra.know || 0) + D.know; this.say('dealEnd', { d: D, won }); this.nextDeal(); return; }
+    if (this.time < D.from || this.time > D.stop) return;
+    D.acc += D.flow * D.size * dt; while (D.acc >= 1) {
+      D.acc--; let u, d; if (D.kind === 'games') { d = D.city; const l = this.comps.get(this.comp[d]).list; u = l[Math.floor(this.rnd() * l.length)]; if (u === d) continue; }
+      else { const l = this.ports.filter(p => this.city[p].c === D.c && this.adj[p].length); if (!l.length) return; u = l[Math.floor(this.rnd() * l.length)]; d = this.pick(u); }
+      if (d < 0 || this.total[u] > this.room(u) * 1.6) continue; this.add(u, d, 1, fareFor(this.km(u, d)) * (1 + .08 * this.office.fare)); this.stat.made++;
+    }
+  }
+  // A failed contract's crowd goes home, so one bad choice costs a star or two and not the airline.
+  disperse(D) {
+    this.calmUntil = Math.max(this.calmUntil, this.time + 25);
+    for (const u of this.ports) { if (D.kind === 'lift') { if (this.city[u].c === D.c) this.giveUp(u, .3); continue; } const k = u * this.N + D.city, w = this.W[k], go = Math.floor(w * .8); if (go) { this.F[k] *= (w - go) / w; this.W[k] -= go; this.total[u] -= go; this.stat.left += go; } }
+  }
+  nextDeal() { this.deal = null; this.dealAt = this.time + 75 + this.rnd() * 45; }
+  offer() {
+    if (this.joined() < DEAL_SIZE) { this.dealAt = this.time + 20; return; }
+    const net = Math.max(0, this.perMin.incomeRate - this.perMin.costRate), base = { size: 1, size2: 1, on: false, until: this.time + 45, acc: 0, got: 0, pay: Math.round(Math.max(4000, net * 1.5) / 500) * 500, fine: Math.round(Math.max(1000, net * .4) / 500) * 500, know: 1 };
+    const l = [...this.comps.values()].reduce((a, b) => b.list.length > a.list.length ? b : a).list, into = p => this.adj[p].reduce((s, r) => s + this.perSec(this.routes[r]), 0);
+    if (this.rnd() < .5) { const u = l[Math.floor(this.rnd() * l.length)], flow = Math.max(3, Math.min(into(u) * .8, l.length * .9)); this.deal = { ...base, kind: 'games', city: u, flow, unit: Math.round(flow * 60 * .75 / 5) * 5 }; }
+    else { const by = new Map(); for (const p of l) by.set(this.city[p].c, (by.get(this.city[p].c) || 0) + 1); const cs = [...by].filter(x => x[1] > 2); if (!cs.length) { this.dealAt = this.time + 20; return; } const [c] = cs[Math.floor(this.rnd() * cs.length)]; this.deal = { ...base, kind: 'lift', c, flow: l.filter(p => this.city[p].c === c).reduce((s, p) => s + this.rate(p), 0) * .8 }; }
+    this.say('dealOffer', { d: this.deal });
+  }
+  // size 1 is the ordinary contract; size 2 has twice the crowd, three times the pay and three points of know-how
+  accept(size) { const D = this.deal; if (!D || D.on || size !== 1 && size !== 2) return false; Object.assign(D, { on: true, size, size2: size === 2 ? 3 : 1, know: size === 2 ? 3 : 1, fine: D.fine * size, need: D.kind === 'games' ? D.unit * size : 0, from: this.time + 15, stop: this.time + 75, until: this.time + (D.kind === 'games' ? 100 : 90) }); return true; }
+  refuse() { if (this.deal && !this.deal.on) this.nextDeal(); }
 
   // ---------- managers ----------
   hubScore(u, p) { return this.routePrice(u, p) * (1 + .6 * Math.max(0, this.total[p] / this.room(p) - .5)) / (1 + .25 * Math.min(8, this.adj[p].length)); }
@@ -289,13 +337,13 @@ export class Game {
     const pick = a => this.ports.map(p => Math.round(a[p] * 1000) / 1000);
     return { v: 1, cities: this.N, opts: this.opts, rs: this.rs, time: this.time, tick: this.tick, cash: this.cash, stars: this.stars, starTimer: this.starTimer, over: this.over, redTime: this.redTime, ports: this.ports.map(p => this.city[p].iata), level: pick(this.level), crowd: pick(this.crowd), grace: pick(this.grace), born: pick(this.born), acc: pick(this.acc),
       W, routes: this.routes.map(r => r && [this.ports.indexOf(r.a), this.ports.indexOf(r.b), r.seat, r.spd, +r.load.toFixed(3), r.carried, r.spent, r.made]), pl: this.pl.map(p => [p.r, p.dir, +p.t.toFixed(4), p.st, +p.wait.toFixed(2), p.held, p.d, p.c, p.f.map(f => Math.round(f * 100) / 100)]),
-      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, calmUntil: this.calmUntil, extra: this.extra };
+      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, deal: this.deal, dealAt: this.dealAt, shut: this.shut, shutAt: this.shutAt, lastShut: this.lastShut, calmUntil: this.calmUntil, extra: this.extra };
   }
   static load(world, s) {
     if (!s || s.v !== 1 || !Array.isArray(s.ports)) throw Error('This is not an Airline Network save.');
     const g = new Game(world, { ...s.opts, start: null }), id = new Map(g.city.map(c => [c.iata, c.id])), cc = new Map(world.countries.map((c, i) => [c.code, i]));
     if (s.cities !== g.N) throw Error('This save was made with a different world map.');
-    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
+    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil', 'deal', 'dealAt', 'shut', 'shutAt', 'lastShut']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
     Object.assign(g.office, s.office); Object.assign(g.managerOn, s.managerOn); Object.assign(g.stat, s.stat); Object.assign(g.perMin, s.perMin);
     g.owned = s.owned.map(c => cc.get(c)); for (const c of g.owned) g.has[c] = 1; g.ports = s.ports.map(p => id.get(p)); if (g.ports.includes(undefined)) throw Error('This save names an airport that is not on the map.');
     g.ports.forEach((p, i) => { g.open[p] = 1; for (const k of ['level', 'crowd', 'grace', 'born', 'acc']) g[k][p] = s[k][i]; }); g.unopened = g.unopened.map(l => l.filter(c => !g.open[c]));
