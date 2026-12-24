@@ -1,0 +1,16 @@
+{
+  "name": "airline-network",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "data": "node tools/build-data.mjs",
+    "start": "node tools/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "sim": "node tools/sim.mjs"
+  },
+  "devDependencies": {
+    "earcut": "^3.3.0",
+    "playwright": "^1.66.1"
+  }
+}
