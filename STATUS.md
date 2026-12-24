@@ -15,7 +15,7 @@
 - A real phone, Safari or Firefox, the sound by ear, a person playing for an hour.
 - Test browsers crashed four times early on while the PC was short of memory, once before the page had loaded. Not seen since. Cause taken to be memory, not proven.
 
-## Added after the first release (local, waiting for Foundry to publish)
+## Added after the first release (live since 23 December 2026)
 - **Know-how:** Career and Rush goals, contracts and scenario medals earn points for eight lasting upgrades. Scenarios and Relaxed never use them. Owning everything helps but doesn't make anyone unbeatable: 5 of 12 simulated careers still ended before 30 minutes.
 - **Contracts** from 20 joined airports: refuse, take, or take double. A failed one costs money and its crowd goes home.
 - **Hub closures** from 60 joined airports, after a 30 second warning. Simulated players who ignore the warning start losing stars at about 160 airports. Those who prepare don't. Careless and slow players never grow big enough to see one.
