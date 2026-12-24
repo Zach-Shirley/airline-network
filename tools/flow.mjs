@@ -1,6 +1,6 @@
 // Title flow without pictures; prints page memory as it goes. Stops itself after 25 seconds.
-import { open } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
-const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); await new Promise(r => setTimeout(r, 400));
+import { open, up } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
+const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); await up(5595);
 const b = await open(), p = await b.newPage({ viewport: { width: 1366, height: 768 } }), t0 = Date.now(), bye = m => { console.log(m, Date.now() - t0, 'free MB', Math.round(os.freemem() / 1e6)); b.close().finally(() => process.exit()); setTimeout(() => process.exit(), 2000); };
 setTimeout(() => bye('time up'), 240000); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => bye('CRASH')); const cdp = await p.context().newCDPSession(p);
 const look = async n => { const m = await cdp.send('Runtime.getHeapUsage').catch(() => null); console.log(n, Date.now() - t0, m && Math.round(m.usedSize / 1e6) + 'MB js, buffers ' + Math.round((m.backingStorageSize || 0) / 1e6) + 'MB', 'free', Math.round(os.freemem() / 1e6)); };

@@ -1,5 +1,5 @@
-import { open } from './browser.mjs'; import { spawn } from 'node:child_process';
-const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(); }, 240000); await new Promise(r => setTimeout(r, 400));
+import { open, up } from './browser.mjs'; import { spawn } from 'node:child_process';
+const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(); }, 240000); await up(5595);
 const b = await open(), p = await b.newPage({ viewport: { width: 1366, height: 768 } }); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH', Date.now() - t0)); const t0 = Date.now();
 await p.goto('http://127.0.0.1:5595/'); await p.waitForFunction('window.airline'); await p.evaluate(() => airline.begin(airline.newGame(airline.Game, airline.world, 'career', airline.world.countries.findIndex(c => c.name === 'Madagascar'), 1), 'career', true));
 const step = async (n, f) => { try { await Promise.race([f(), new Promise((_, r) => setTimeout(() => r(Error('stuck')), 30000))]); console.log('ok', n, Date.now() - t0); } catch (e) { console.log('FAIL', n, e.message.split('\n')[0]); } };

@@ -20,7 +20,7 @@
 - **Contracts** from 20 joined airports: refuse, take, or take double. A failed one costs money and its crowd goes home.
 - **Hub closures** from 60 joined airports, after a 30 second warning. Simulated players who ignore the warning start losing stars at about 160 airports. Those who prepare don't. Careless and slow players never grow big enough to see one.
 - Tried and dropped: a December rush. It made strong airlines richer and finished weak ones sooner.
-- Checked: 16 rules tests, `tools/late.mjs` at desktop and phone size, `tools/paths.mjs`. Speed at 500 airports has not been measured again since.
+- Checked: 16 rules tests, `tools/late.mjs` at desktop and phone size, `tools/paths.mjs`. Speed at 500 airports with a hub shut: middle frame 14 ms for the whole world and while panning, 21 ms in Europe with the Network panel open (14 before). Slowest 5% took 34 to 62 ms. One run on a shared PC, so the slower panel view may be load or the change; not settled.
 
 ## Rough or next
 - Hub closures cost a leading player a star now and then, but star loss alone rarely ends a big career.

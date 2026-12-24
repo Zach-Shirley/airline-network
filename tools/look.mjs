@@ -1,7 +1,7 @@
 // Speed at full size on real graphics hardware: node tools/big.mjs [airports] [phone]
 // Builds a large network, plays it at 4x and measures frames while panning and zooming.
-import { open } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
-const want = +(process.argv[2] || 500), srv = spawn(process.execPath, ['tools/serve.mjs', '5995'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(1); }, 240000); await new Promise(r => setTimeout(r, 400));
+import { open, up } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
+const want = +(process.argv[2] || 500), srv = spawn(process.execPath, ['tools/serve.mjs', '5995'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(1); }, 240000); await up(5995);
 const b = await open(), c = await b.newContext({ viewport: { width: 1920, height: 1080 } }), p = await c.newPage(); await c.addInitScript(() => localStorage.setItem('airline-network:sound', 'false')); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH'));
 await p.goto('http://127.0.0.1:5995/'); await p.waitForFunction("window.airline", null, { timeout: 90000 });
 console.log(await p.evaluate(want => { const { Game, world } = airline, g = new Game(world, { mode: 'relaxed', kind: 'relaxed', seed: 3, cash: 1e12, start: null }); g.extra = { goal: 18, won: null };

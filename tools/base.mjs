@@ -1,6 +1,6 @@
 // Is the land really on screen? Counts map colours after a normal frame, and reports any graphics error.
-import { open } from './browser.mjs'; import { spawn } from 'node:child_process';
-const srv = spawn(process.execPath, ['tools/serve.mjs', '5895'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(1); }, 240000); await new Promise(r => setTimeout(r, 400));
+import { open, up } from './browser.mjs'; import { spawn } from 'node:child_process';
+const srv = spawn(process.execPath, ['tools/serve.mjs', '5895'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(1); }, 240000); await up(5895);
 const b = await open(), p = await b.newPage({ viewport: { width: 1366, height: 768 } }); p.on('console', m => /error|warn/.test(m.type()) && console.log(m.text().slice(0, 200)));
 await p.goto('http://127.0.0.1:5895/'); await p.waitForFunction('window.airline'); const look = n => p.evaluate(n => { const v = airline.view, gl = v.gl, px = new Uint8Array(4 * 600 * 400), out = [n]; const count = n => { gl.readPixels(500, 200, 600, 400, gl.RGBA, gl.UNSIGNED_BYTE, px); const m = {}; for (let i = 0; i < px.length; i += 4) { const k = px[i] + ',' + px[i + 1] + ',' + px[i + 2]; m[k] = (m[k] || 0) + 1; } out.push('  ' + n + ': ' + Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 3).join(' | ')); };
   gl.bindFramebuffer(gl.FRAMEBUFFER, v.fBase); count('copy as the loop left it'); gl.bindFramebuffer(gl.FRAMEBUFFER, null); v.draw(performance.now(), 0, {}); count('screen'); out.push('  error ' + gl.getError() + ' lost ' + gl.isContextLost()); return out.join('\n'); }, n).then(console.log);

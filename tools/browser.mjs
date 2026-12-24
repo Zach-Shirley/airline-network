@@ -13,3 +13,5 @@ export async function open(kind, ...more) {
   os.setPriority(0);
   return chromium.launch({ channel: 'chromium', args: ['--mute-audio', ...GPU, ...more] });
 }
+// Waits until the test server answers; at Idle on a busy PC that can take many seconds.
+export async function up(port) { for (let i = 0; i < 300; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/`)).ok) return; } catch {} await new Promise(r => setTimeout(r, 200)); } throw Error('The test server did not start.'); }

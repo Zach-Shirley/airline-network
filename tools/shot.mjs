@@ -1,7 +1,7 @@
 // Plays the opening with a real mouse, at desktop and phone size, and saves pictures to shots/.
-import { open } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
+import { open, up } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
 
-const port = 5395 + (process.argv[2] === 'phone' ? 100 : 0), srv = spawn(process.execPath, ['tools/serve.mjs', port], { stdio: 'ignore' }); await new Promise(r => setTimeout(r, 500));
+const port = 5395 + (process.argv[2] === 'phone' ? 100 : 0), srv = spawn(process.execPath, ['tools/serve.mjs', port], { stdio: 'ignore' }); await up(port);
 process.on('exit', () => srv.kill()); const phone = process.argv[2] === 'phone', b = await open(), c = await b.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1366, height: 768 } }), p = await c.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
 await c.addInitScript(() => localStorage.setItem('airline-network:sound', 'false')); const t0 = Date.now(); setTimeout(() => { console.log('time up', errs); process.exit(1); }, 240000); p.on('crash', () => console.log('CRASH', Date.now() - t0));
 const n = phone ? 'p' : 'd', shot = async s => { const a = Date.now(); await p.screenshot({ path: `shots/${n}-${s}.png` }); console.log(s, 'at', a - t0, 'took', Date.now() - a); };
