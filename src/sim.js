@@ -28,11 +28,11 @@ export function fareFor(km) { return 6 + .19 * Math.pow(km, .7); }
 export function planePrice(seat, km) { return Math.round(260 * Math.pow(SEATS[seat] / 12, 1.22) + .15 * km); }
 const round5 = v => Math.round(v / 5) * 5;
 
-export class Heap { // small binary heap of (key, value)
-  constructor() { this.k = []; this.v = []; }
-  get size() { return this.k.length; }
-  push(k, v) { const K = this.k, V = this.v; let i = K.length; K.push(k); V.push(v); while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; }
-  pop() { const K = this.k, V = this.v, top = V[0]; this.topKey = K[0]; const k = K.pop(), v = V.pop(), n = K.length; if (n) { let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= k) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = k; V[i] = v; } return top; }
+// Binary heap over fixed arrays; it is emptied and refilled hundreds of times a second.
+class Heap {
+  constructor(n) { this.k = new Float64Array(n); this.v = new Int32Array(n); this.n = 0; this.top = 0; }
+  push(k, v) { const K = this.k, V = this.v; let i = this.n++; while (i) { const p = (i - 1) >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; }
+  pop() { const K = this.k, V = this.v, out = V[0], n = --this.n; this.top = K[0]; if (n) { const k = K[n], v = V[n]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (K[c] >= k) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = k; V[i] = v; } return out; }
 }
 
 export class Game {
@@ -59,7 +59,9 @@ export class Game {
     this.perMin = { t: 0, earned: 0, cost: 0, pax: 0, incomeRate: 0, costRate: 0, paxRate: 0 };
     this.dirty = []; this.dirtyMark = new Uint8Array(N); this.refresh = 0; this.qref = 0;
     this.event = null; this.eventAt = 90; this.log = []; this.version = 0; // version changes when the network's shape changes
-    this.heap = new Heap();
+    this.heap = new Heap(20000); this.near = new Float64Array(N); this.via = new Int32Array(N);
+    this.want = Array.from({ length: N }, () => []); this.listed = new Uint8Array(N * N); // want[u]: destinations people at u may be waiting for
+    this.edge = new Float64Array(256); // cost of each route from its a end and its b end
     if (opts.start != null) this.begin(opts.start);
   }
   rnd() { let t = this.rs = (this.rs + 0x6D2B79F5) | 0; t = Math.imul(t ^ t >>> 15, 1 | t); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
@@ -70,7 +72,7 @@ export class Game {
   take(c) { this.has[c] = 1; this.owned.push(c); const n = Math.min(2, this.unopened[c].length); for (let i = 0; i < n; i++) this.openPort(this.unopened[c].shift()); }
   openPort(id) {
     if (this.open[id]) return; this.open[id] = 1; this.born[id] = this.time; this.ports.push(id); this.version++;
-    this.relabel(); this.markAll(); this.say('open', { city: id });
+    this.relabel(); this.markAll(); this.say('open', { city: id }); this.acc[id] = 4; // a small opening-day crowd
     if (this.office.mPlan && this.managerOn.mPlan) this.planSoon = (this.planSoon || []).concat(id);
   }
   schedule() {
@@ -96,9 +98,12 @@ export class Game {
   pay(v) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; return true; }
 
   // ---------- player actions (each returns true when it happened) ----------
-  buyCountry(c) { if (this.has[c] || !this.pay(this.countryPrice(c))) return false; this.take(c); if (!this.upcoming) this.schedule(); this.say('country', { c }); return true; }
+  buyCountry(c) { if (this.has[c] || this.opts.fixed || !this.pay(this.countryPrice(c))) return false; this.take(c); if (!this.upcoming) this.schedule(); this.say('country', { c }); return true; }
   routeBetween(a, b) { for (const r of this.adj[a]) { const R = this.routes[r]; if (R.a === b || R.b === b) return R; } return null; }
-  allowed(a, b) { return a !== b && this.open[a] && this.open[b] && !this.routeBetween(a, b); }
+  allowed(a, b) { return a !== b && !!this.open[a] && !!this.open[b] && !this.routeBetween(a, b) && !this.ruleBlocks(a, b); }
+  ruleBlocks(a, b) { // scenario rules; returns the reason in words, or ''
+    const R = this.opts.rule; if (R === 'hub' && a !== this.ports[0] && b !== this.ports[0]) return `Every route here must touch ${this.city[this.ports[0]].name}`;
+    if (R === 'long' && this.km(a, b) < 1000) return 'Routes here must be at least 1,000 km'; return ''; }
   addRoute(a, b, free) {
     if (!this.allowed(a, b)) return null; const cost = this.routePrice(a, b); if (!free && !this.pay(cost)) return null;
     const id = this.freeR.length ? this.freeR.pop() : this.routes.length, km = this.km(a, b);
@@ -110,9 +115,9 @@ export class Game {
   buyPlane(r) { if (r.n >= MAX_PLANES || !this.pay(this.planeCost(r))) return false; r.spent += planePrice(r.seat, r.km); this.newPlane(r); this.setWait(r, 0); this.setWait(r, 1); return true; }
   sellPlane(r) { if (r.n < 2) return false; const i = this.pl.findIndex(p => p.r === r.id); this.unload(this.pl[i], r); this.pl.splice(i, 1); r.n--; this.cash += round5(this.planeCost(r) * .5); return true; }
   buySeats(r) { const c = this.seatCost(r); if (!this.pay(c)) return false; r.seat++; r.spent += c; return true; }
-  buySpeed(r) { const c = this.speedCost(r); if (!this.pay(c)) return false; r.spd++; r.spent += c; this.markAll(); return true; }
+  buySpeed(r) { const c = this.speedCost(r); if (!this.pay(c)) return false; r.spd++; r.spent += c; this.setWait(r, 0); this.setWait(r, 1); this.markAll(); return true; }
   buyRoom(id) { if (!this.open[id] || !this.pay(this.roomCost(id))) return false; this.level[id]++; return true; }
-  buyOffice(id) { if (!this.pay(this.officeCost(id))) return false; this.office[id]++; if (id === 'mPlan') this.planSoon = this.ports.filter(p => !this.adj[p].length); return true; }
+  buyOffice(id) { if (!this.pay(this.officeCost(id))) return false; this.office[id]++; if (id === 'speed' || id === 'board') for (const r of this.routes) if (r) { this.setWait(r, 0); this.setWait(r, 1); } if (id === 'mPlan') this.planSoon = this.ports.filter(p => !this.adj[p].length); return true; }
   refund(r) { return round5(r.spent * .4); }
   unload(p, r) { const to = p.st ? (p.dir ? r.b : r.a) : (p.dir ? r.a : r.b); for (let i = 0; i < p.d.length; i++) this.arrive(to, p.d[i], p.c[i], p.f[i]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; }
   removeRoute(r) {
@@ -129,7 +134,8 @@ export class Game {
   gateTime() { return 1.6 * Math.pow(.85, this.office.board); }
   flightCost(r) { return (8 + .072 * r.km) * Math.pow(SEATS[r.seat] / 12, .82) * (1 - .1 * this.office.fuel); }
   perSec(r) { return r.n * SEATS[r.seat] / (2 * (this.flightTime(r) + this.gateTime())); } // seats per second, each way
-  setWait(r, dir) { const cyc = 2 * (this.flightTime(r) + this.gateTime()), target = Math.min(WAITCAP, cyc / r.n / 2 + r.q[dir] / this.perSec(r)); r.w[dir] += (target - r.w[dir]) * (r.w[dir] ? .3 : 1); }
+  setWait(r, dir) { r.pace = 1 / this.flightTime(r); const cyc = 2 * (this.flightTime(r) + this.gateTime()), target = Math.min(WAITCAP, cyc / r.n / 2 + r.q[dir] / this.perSec(r)); r.w[dir] += (target - r.w[dir]) * (r.w[dir] ? .3 : 1);
+    if (this.edge.length < r.id * 2 + 2) { const e = new Float64Array(this.edge.length * 2); e.set(this.edge); this.edge = e; } this.edge[r.id * 2 + dir] = this.cost(r, dir ? r.b : r.a); }
   cost(r, from) { return this.flightTime(r) + CHANGE + r.w[r.a === from ? 0 : 1]; }
   relabel() {
     const { comp, ports } = this; for (const p of ports) comp[p] = -1; this.comps = new Map(); let k = 0;
@@ -144,25 +150,26 @@ export class Game {
   mark(d) { if (!this.dirtyMark[d]) { this.dirtyMark[d] = 1; this.dirty.push(d); } }
   flushRouting() { while (this.dirty.length) { const d = this.dirty.pop(); this.dirtyMark[d] = 0; this.route(d); } }
   route(d) { // Dijkstra outwards from the destination
-    const { N, D, next, heap, ports, adj, routes } = this;
-    for (let i = 0; i < ports.length; i++) { const k = ports[i] * N + d; D[k] = Infinity; next[k] = -1; }
-    D[d * N + d] = 0; heap.push(0, d);
-    while (heap.size) {
-      const v = heap.pop(), dv = D[v * N + d]; if (heap.topKey > dv + 1e-4) continue;
-      const A = adj[v]; for (let i = 0; i < A.length; i++) { const r = routes[A[i]], u = r.a === v ? r.b : r.a, nd = dv + this.cost(r, u), k = u * N + d; if (nd < D[k] - 1e-5) { D[k] = nd; next[k] = r.id; heap.push(nd, u); } }
+    const { N, D, next, heap, ports, adj, routes, near, via, edge } = this, n = ports.length;
+    for (let i = 0; i < n; i++) { near[ports[i]] = Infinity; via[ports[i]] = -1; }
+    near[d] = 0; heap.n = 0; heap.push(0, d);
+    while (heap.n) {
+      const v = heap.pop(), dv = near[v]; if (heap.top > dv) continue;
+      const A = adj[v]; for (let i = 0; i < A.length; i++) { const id = A[i], r = routes[id], fromA = r.a !== v, u = fromA ? r.a : r.b, nd = dv + edge[id * 2 + (fromA ? 0 : 1)]; if (nd < near[u] - 1e-9) { near[u] = nd; via[u] = id; heap.push(nd, u); } }
     }
+    for (let i = 0; i < n; i++) { const u = ports[i], k = u * N + d; D[k] = near[u]; next[k] = via[u]; }
   }
   // May people at u bound for d board route r (to v)? The remaining journey must get strictly shorter, so nobody can go in circles.
-  accepts(r, u, v, d) { if (v === d) return true; const N = this.N, a = this.D[v * N + d], b = this.D[u * N + d]; return a < b && a + this.cost(r, u) <= b + SLACK; }
+  accepts(r, u, v, d) { if (v === d) return true; const N = this.N, a = this.D[v * N + d], b = this.D[u * N + d]; return a < b && a + this.edge[r.id * 2 + (r.a === u ? 0 : 1)] <= b + SLACK; }
 
   // ---------- people ----------
-  add(u, d, n, f) { const k = u * this.N + d; this.W[k] += n; this.F[k] += f; this.total[u] += n; }
+  add(u, d, n, f) { const k = u * this.N + d; this.W[k] += n; this.F[k] += f; this.total[u] += n; if (!this.listed[k]) { this.listed[k] = 1; this.want[u].push(d); } }
   arrive(u, d, n, f) {
     if (u === d) { this.cash += f; const s = this.stat, m = this.perMin; s.delivered += n; s.earned += f; m.earned += f; m.pax += n; this.gain?.(u, f); } else this.add(u, d, n, f);
   }
   rate(id) { // new people per second
     const c = this.city[id], age = (this.time - this.born[id]) / 60, y = this.time / 60;
-    let r = .34 * c.size * this.opts.demand * Math.min(1, .35 + age * .4) * (1 + .05 * this.opts.growth * y + .0025 * this.opts.growth * y * y);
+    let r = .34 * c.size * this.opts.demand * Math.min(1, .5 + age * .35) * (1 + .05 * this.opts.growth * y + .0025 * this.opts.growth * y * y);
     const e = this.event; if (e?.kind === 'festival' && e.on && e.city === id) r *= 2; return r;
   }
   pick(u) {
@@ -180,21 +187,23 @@ export class Game {
     while (a >= 1) { a--; const d = this.pick(u); if (d < 0) break; this.add(u, d, 1, fareFor(this.km(u, d)) * (1 + .08 * this.office.fare)); this.stat.made++; } this.acc[u] = a;
   }
   board(p, r) { // fill from everyone who accepts this flight, starting where the last flight stopped so nobody is skipped for ever
-    const u = p.dir ? r.b : r.a, v = p.dir ? r.a : r.b, { N, W, F, ports } = this, cap = SEATS[r.seat], n = ports.length; let i = this.ptr[u] % n;
-    for (let c = 0; c < n && p.n < cap; c++) {
-      const d = ports[i], k = u * N + d, w = W[k];
-      if (w && this.accepts(r, u, v, d)) { const take = Math.min(w, cap - p.n), f = take === w ? F[k] : F[k] * take / w; W[k] -= take; F[k] = take === w ? 0 : F[k] - f; this.total[u] -= take; const j = p.d.indexOf(d); if (j < 0) { p.d.push(d); p.c.push(take); p.f.push(f); } else { p.c[j] += take; p.f[j] += f; } p.n += take; if (take < w) break; }
-      if (++i === n) i = 0;
+    const u = p.dir ? r.b : r.a, v = p.dir ? r.a : r.b, { N, W, F, listed } = this, L = this.want[u], cap = SEATS[r.seat]; let i = this.ptr[u];
+    for (let left = L.length; left > 0 && p.n < cap; left--) {
+      if (i >= L.length) i = 0;
+      const d = L[i], k = u * N + d, w = W[k];
+      if (!w) { listed[k] = 0; L[i] = L[L.length - 1]; L.pop(); continue; }
+      if (this.accepts(r, u, v, d)) { const take = Math.min(w, cap - p.n), f = take === w ? F[k] : F[k] * take / w; W[k] -= take; F[k] = take === w ? 0 : F[k] - f; this.total[u] -= take; const j = p.d.indexOf(d); if (j < 0) { p.d.push(d); p.c.push(take); p.f.push(f); } else { p.c[j] += take; p.f[j] += f; } p.n += take; if (take < w) break; }
+      i++;
     }
     this.ptr[u] = i;
   }
   countQueues(u) { // which route each waiting person wants
-    const { N, W, next, ports, routes, adj } = this, A = adj[u]; for (const id of A) { const r = routes[id]; r.q[r.a === u ? 0 : 1] = 0; }
-    let stuck = 0; for (let i = 0, k; i < ports.length; i++) { k = u * N + ports[i]; if (W[k]) { const r = routes[next[k]]; if (next[k] < 0 || !r) stuck += W[k]; else r.q[r.a === u ? 0 : 1] += W[k]; } }
+    const { N, W, next, routes, adj } = this, A = adj[u], L = this.want[u]; for (let i = 0; i < A.length; i++) { const r = routes[A[i]]; r.q[r.a === u ? 0 : 1] = 0; }
+    let stuck = 0; for (let i = 0; i < L.length; i++) { const k = u * N + L[i], w = W[k]; if (w) { const r = routes[next[k]]; if (next[k] < 0 || !r) stuck += w; else r.q[r.a === u ? 0 : 1] += w; } }
     this.stuck[u] = stuck; for (const id of A) this.setWait(routes[id], routes[id].a === u ? 0 : 1);
   }
   // Travellers give up and go home. Returns how many left.
-  giveUp(u, keep) { let gone = 0; const { N, W, F } = this; for (const d of this.ports) { const k = u * N + d, w = W[k]; if (!w) continue; const g = Math.ceil(w * (1 - keep)); F[k] *= (w - g) / w; W[k] -= g; gone += g; } this.total[u] -= gone; this.stat.left += gone; return gone; }
+  giveUp(u, keep) { let gone = 0; const { N, W, F } = this; for (const d of this.want[u]) { const k = u * N + d, w = W[k]; if (!w) continue; const g = Math.ceil(w * (1 - keep)); F[k] *= (w - g) / w; W[k] -= g; gone += g; } this.total[u] -= gone; this.stat.left += gone; return gone; }
 
   // ---------- one step ----------
   step() {
@@ -224,7 +233,7 @@ export class Game {
   }
   end(why) { this.over = why; this.say('over', { why }); }
   fly(dt) {
-    const gate = this.gateTime();
+    const gate = this.gateTime(), storm = this.event?.kind === 'storm' && this.event.on;
     for (let i = 0; i < this.pl.length; i++) {
       const p = this.pl[i], r = this.routes[p.r];
       if (p.st) {
@@ -232,7 +241,7 @@ export class Game {
         // A nearly empty plane holds a while for more people, unless people wait at the other end.
         if (p.n < cap * .35 && p.held < 8 && !(r.q[p.dir ? 0 : 1] > cap * .6)) { p.held += .5; p.wait = .5; continue; }
         p.held = 0; p.st = 0; p.t = 0; const c = this.flightCost(r); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
-      } else if ((p.t += dt / this.flightTime(r) * this.weather(r)) >= 1) { const to = p.dir ? r.a : r.b; for (let j = 0; j < p.d.length; j++) this.arrive(to, p.d[j], p.c[j], p.f[j]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; p.dir ^= 1; p.t = 0; p.st = 1; p.wait = gate; }
+      } else if ((p.t += dt * r.pace * (storm ? this.weather(r) : 1)) >= 1) { const to = p.dir ? r.a : r.b; for (let j = 0; j < p.d.length; j++) this.arrive(to, p.d[j], p.c[j], p.f[j]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; p.dir ^= 1; p.t = 0; p.st = 1; p.wait = gate; }
     }
   }
   money(dt) {

@@ -27,7 +27,7 @@ test('every flight a traveller accepts brings the journey strictly nearer its en
   const g = randomNet(5, 50, 60); for (let i = 0; i < 400; i++) g.step(); let n = 0;
   for (const r of g.routes) if (r) for (const [u, v] of [[r.a, r.b], [r.b, r.a]]) for (const d of g.ports) if (d !== u && g.accepts(r, u, v, d)) { n++; assert.ok(g.D[v * g.N + d] < g.D[u * g.N + d]); }
   assert.ok(n > 1000);
-  for (const u of g.ports) for (const d of g.ports) if (u !== d) { const r = g.routes[g.next[u * g.N + d]]; assert.ok(g.accepts(r, u, r.a === u ? r.b : r.a, d), 'best way must be accepted'); }
+  g.markAll(); g.flushRouting(); for (const u of g.ports) for (const d of g.ports) if (u !== d) { const r = g.routes[g.next[u * g.N + d]]; assert.ok(g.accepts(r, u, r.a === u ? r.b : r.a, d), 'best way must be accepted'); }
 });
 test('nobody and no fare money is lost while the network changes', () => {
   for (let seed = 1; seed <= 6; seed++) {
@@ -35,7 +35,7 @@ test('nobody and no fare money is lost while the network changes', () => {
     for (let i = 0; i < 6000; i++) {
       g.step(); if (i % 40 === 0) { const x = g.routes[Math.floor(r() * g.routes.length)]; if (x) { const k = r(); if (k < .3) g.removeRoute(x); else if (k < .5) g.sellPlane(x); else g.buyPlane(x); } }
       if (i % 25 === 0) g.addRoute(g.ports[Math.floor(r() * g.ports.length)], g.ports[Math.floor(r() * g.ports.length)]);
-      if (i % 500 === 0) { assert.equal(people(g), g.stat.made); for (const p of g.ports) { let s = 0; for (const d of g.ports) { const w = g.W[p * g.N + d]; assert.ok(w >= 0); s += w; } assert.equal(s, g.total[p]); } }
+      if (i % 500 === 0) { assert.equal(people(g), g.stat.made); for (const p of g.ports) { let s = 0; for (const d of g.ports) { const w = g.W[p * g.N + d]; assert.ok(w >= 0); s += w; if (w) assert.ok(g.want[p].includes(d)); } assert.equal(s, g.total[p]); } }
     }
     for (const p of g.pl) assert.ok(p.n <= SEATS[g.routes[p.r].seat] && p.n === p.c.reduce((a, b) => a + b, 0));
     assert.ok(g.stat.delivered > 1000);
