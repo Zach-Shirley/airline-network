@@ -32,12 +32,12 @@ export const MODES = {
 };
 // gold and silver are minutes of game time
 export const SCENARIOS = [
-  { id: 'two', name: 'Two Islands', starts: ['Japan', 'United Kingdom'], text: 'Japan and the United Kingdom are both yours, half a world apart. Join them and fly 5,000 people.', opts: { cash: 3500 }, gold: 9, silver: 12, goals: [['Countries joined', 2, linkedCountries], ['People flown', 5000, pax]] },
-  { id: 'hub', name: 'One Hub', starts: ['Germany'], text: 'Every route must touch your first airport. Fly 6,000 people before it chokes.', opts: { rule: 'hub', cash: 2000 }, gold: 10, silver: 14, goals: [['People flown', 6000, pax]] },
-  { id: 'islands', name: 'Island Nation', starts: ['Indonesia'], text: 'One country, no others for sale. Join 25 airports and fly 10,000 people.', opts: { fixed: true, cash: 2000 }, gold: 14, silver: 18, goals: [['Airports joined', 25, linkedAirports], ['People flown', 10000, pax]] },
-  { id: 'long', name: 'Long Haul', starts: ['Australia'], text: 'No route may be shorter than 1,000 km. Fly 8,000 people.', opts: { rule: 'long', cash: 3500 }, gold: 13, silver: 17, goals: [['People flown', 8000, pax]] },
-  { id: 'africa', name: 'Across Africa', starts: ['Kenya'], text: 'Join 8 countries in one network.', opts: { cash: 2500 }, gold: 20, silver: 27, goals: [['Countries joined', 8, linkedCountries]] },
-  { id: 'holiday', name: 'Holiday Rush', starts: ['Mexico'], text: 'Twice the usual crowds from day one. Fly 15,000 people.', opts: { demand: 2, cash: 4000 }, gold: 11, silver: 15, goals: [['People flown', 15000, pax]] },
+  { id: 'two', name: 'Two Islands', starts: ['Japan', 'United Kingdom'], text: 'Japan and the United Kingdom are both yours, half a world apart. Join them and fly 5,000 people.', opts: { cash: 3500 }, gold: 10, silver: 13, goals: [['Countries joined', 2, linkedCountries], ['People flown', 5000, pax]] },
+  { id: 'hub', name: 'One Hub', starts: ['Germany'], text: 'Every route must touch your first airport. Fly 6,000 people before it chokes.', opts: { rule: 'hub', cash: 2000 }, gold: 13, silver: 16, goals: [['People flown', 6000, pax]] },
+  { id: 'islands', name: 'Island Nation', starts: ['Indonesia'], text: 'One country, no others for sale. Join 20 airports and fly 10,000 people.', opts: { fixed: true, cash: 2000 }, gold: 15.5, silver: 20, goals: [['Airports joined', 20, linkedAirports], ['People flown', 10000, pax]] },
+  { id: 'long', name: 'Long Haul', starts: ['Australia'], text: 'No route may be shorter than 500 km. Fly 8,000 people.', opts: { rule: 'long', cash: 6000, openEvery: 2 }, gold: 16, silver: 20, goals: [['People flown', 8000, pax]] },
+  { id: 'africa', name: 'Across Africa', starts: ['Kenya'], text: 'Join 8 countries in one network.', opts: { cash: 2500 }, gold: 25, silver: 32, goals: [['Countries joined', 8, linkedCountries]] },
+  { id: 'holiday', name: 'Holiday Rush', starts: ['Mexico'], text: 'Twice the usual crowds from day one. Fly 15,000 people.', opts: { demand: 2, cash: 4000 }, gold: 12.5, silver: 16, goals: [['People flown', 15000, pax]] },
 ];
 export const medal = (sc, minutes) => minutes <= sc.gold ? 'gold' : minutes <= sc.silver ? 'silver' : 'bronze';
 export const findCountry = (world, n) => world.countries.findIndex(c => c.name === n);

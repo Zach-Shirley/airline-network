@@ -103,7 +103,7 @@ export class Game {
   allowed(a, b) { return a !== b && !!this.open[a] && !!this.open[b] && !this.routeBetween(a, b) && !this.ruleBlocks(a, b); }
   ruleBlocks(a, b) { // scenario rules; returns the reason in words, or ''
     const R = this.opts.rule; if (R === 'hub' && a !== this.ports[0] && b !== this.ports[0]) return `Every route here must touch ${this.city[this.ports[0]].name}`;
-    if (R === 'long' && this.km(a, b) < 1000) return 'Routes here must be at least 1,000 km'; return ''; }
+    if (R === 'long' && this.km(a, b) < 500) return 'Routes here must be at least 500 km'; return ''; }
   addRoute(a, b, free) {
     if (!this.allowed(a, b)) return null; const cost = this.routePrice(a, b); if (!free && !this.pay(cost)) return null;
     const id = this.freeR.length ? this.freeR.pop() : this.routes.length, km = this.km(a, b);
