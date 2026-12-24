@@ -210,7 +210,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 let goalAt = 0, gainAt = 0, savesDone = 0; export const perf = { frames: [], sim: 0, draw: 0, ui: 0 }; window.airlinePerf = perf;
 function frame(now) {
   requestAnimationFrame(frame); if (document.hidden) return; if (now - last < 12.5 && last) return; const dt = Math.min(.1, (now - (last || now)) / 1000); if (last) { perf.frames.push(now - last); if (perf.frames.length > 1200) perf.frames.shift(); } last = now; let t0 = performance.now();
-  if (g && speed && !modalOpen && !g.over) { held += dt * speed; let n = 0; while (held >= TICK && n++ < 8) { g.step(); held -= TICK; if (g.over) break; } if (held > TICK) held = TICK; }
+  if (g && speed && !modalOpen && !g.over) { held += dt * speed; let n = 0; while (held >= TICK && n++ < 8 && performance.now() - t0 < 7) { /* a slow computer runs the clock slower rather than stuttering */ g.step(); held -= TICK; if (g.over) break; } if (held > TICK) held = TICK; }
   let t1 = performance.now(); perf.sim = perf.sim * .95 + (t1 - t0) * .05;
   view.glide(dt); view.draw(now, g && !g.over ? Math.min(TICK, held) : 0, { hover: panel?.kind === 'country' ? panel.id : hover, port: panel?.kind === 'port' ? panel.id : connect?.from >= 0 ? connect.from : null, route: panel?.kind === 'route' ? g?.routes[panel.id] : null, drag, countryOrder, marks, still: calmMotion.matches });
   let t2 = performance.now(); perf.draw = perf.draw * .95 + (t2 - t1) * .05; if (!g) return;
