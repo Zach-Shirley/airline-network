@@ -22,7 +22,7 @@
 - Tried and dropped: a December rush. It made strong airlines richer and finished weak ones sooner.
 - Checked: 16 rules tests, `tools/late.mjs` at desktop and phone size, `tools/paths.mjs`. Speed at 500 airports with a hub shut: middle frame 14 ms for the whole world and while panning, 21 ms in Europe with the Network panel open (14 before). Slowest 5% took 34 to 62 ms. One run on a shared PC, so the slower panel view may be load or the change; not settled.
 
-## Changed after Zach first played (24 December 2026)
+## Changed after Zach first played (live since 24 December 2026, `ef669a1`)
 - He found mid-size and big countries near impossible early on, and the US start could not be paid for at all. Germany with one hub went well.
 - **Pace:** 20 s pause after an airport opens before the next is announced (shorter with more countries; scenarios keep their old pace). Every start now opens a pair whose route leaves money over.
 - **Money:** long trips pay more, levelling off at 3,000 km. Without that limit, late income was about five times the old; now it is roughly double.
