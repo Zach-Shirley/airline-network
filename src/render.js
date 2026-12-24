@@ -94,7 +94,7 @@ export class View {
     const cw = this.canvas.clientWidth, ch = this.canvas.clientHeight; let d = Math.min(2, window.devicePixelRatio || 1); if (cw * ch * d * d > 3.7e6) d = Math.max(1, Math.sqrt(3.7e6 / (cw * ch)));
     this.labels = new Map(); this.stamp = null; this.labelCam = null; this.dpr = d; this.w = cw; this.h = ch; for (const c of [this.canvas, this.lc]) { c.width = Math.round(cw * d); c.height = Math.round(ch * d); } this.minZ = Math.max(cw, Math.min(cw * 2.1, ch * ASPECT * .72), 420); this.maxZ = 60000; this.clamp();
   }
-  clamp() { this.z = Math.max(this.minZ, Math.min(this.maxZ, this.z)); this.x -= Math.floor(this.x); const half = this.h / 2 / (this.z / ASPECT); if (half >= .5) this.y = .5; else this.y = Math.max(half - .08, Math.min(1.08 - half, this.y)); }
+  clamp() { this.z = Math.max(this.minZ, Math.min(this.maxZ, this.z)); this.x -= Math.floor(this.x); const half = this.h / 2 / (this.z / ASPECT); if (half >= .5) this.y = .5 - (this.lift || 0) * ASPECT / this.z; else this.y = Math.max(half - .08, Math.min(1.08 - half, this.y)); }
   toScreen(mx, my) { let dx = mx - this.x; dx -= Math.round(dx); return [dx * this.z + this.w / 2, (my - this.y) * this.z / ASPECT + this.h / 2]; }
   toMap(sx, sy) { return [(sx - this.w / 2) / this.z + this.x, (sy - this.h / 2) * ASPECT / this.z + this.y]; }
   zoomAt(sx, sy, f) { const [mx, my] = this.toMap(sx, sy); this.z = Math.max(this.minZ, Math.min(this.maxZ, this.z * f)); const [nx, ny] = this.toMap(sx, sy); this.x += mx - nx; this.y += my - ny; this.target = null; this.clamp(); }

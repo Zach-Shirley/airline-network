@@ -24,7 +24,7 @@ const cname = c => world.countries[c].name, city = p => g.city[p].name, phone = 
 // ---------- title ----------
 let titleTab = 'main';
 async function showTitle() {
-  if (g) await save(); g = null; choosing = null; panel = null; connect = drag = null; view.game = null; view.own = null; $('game').hidden = true; $('title').hidden = false; $('title').className = ''; closeModal(); toast('');
+  if (g) await save(); view.lift = 0; g = null; choosing = null; panel = null; connect = drag = null; view.game = null; view.own = null; $('game').hidden = true; $('title').hidden = false; $('title').className = ''; closeModal(); toast('');
   view.flyTo(phone() ? .55 : .38, .42, view.minZ * 1.05); const saves = await listSaves(), best = pref('best') || {}, t = $('title');
   const cont = saves.filter(([, d]) => !d.over).sort((a, b) => (b[1].when || 0) - (a[1].when || 0));
   const label = k => MODES[k]?.name || SCENARIOS.find(s => s.id === k)?.name || k;
@@ -38,13 +38,13 @@ async function showTitle() {
 }
 const PICKS = ['United Kingdom', 'Japan', 'Brazil', 'Kenya', 'Madagascar', 'Italy', 'Indonesia', 'United States'];
 function showChoose(mode) {
-  choosing = mode; const t = $('title'); t.className = 'choose'; search = ''; t.innerHTML = `<h1>Where do you start?</h1><p>${touch.matches ? 'Tap' : 'Click'} any country on the map. Two of its airports open straight away.</p><input type="search" id="find" placeholder="Find a country" autocomplete="off"><div class="pick chips" id="found"></div><div class="chips"><button class="quiet" data-do="home">Back</button></div>`;
+  choosing = mode; view.lift = phone() ? innerHeight * .24 : 0; const t = $('title'); t.className = 'choose'; search = ''; t.innerHTML = `<h1>Where do you start?</h1><p>${touch.matches ? 'Tap' : 'Click'} any country on the map. Two of its airports open straight away.</p><input type="search" id="find" placeholder="Find a country" autocomplete="off"><div class="pick chips" id="found"></div><div class="chips"><button class="quiet" data-do="home">Back</button></div>`;
   found(); $('find').oninput = e => { search = e.target.value; found(); }; view.flyTo(phone() ? .52 : .4, phone() ? .36 : .42, view.minZ * 1.1);
 }
 function found() { const q = search.trim().toLowerCase(), l = q ? world.countries.filter(c => c.n > 1 && c.name.toLowerCase().includes(q)).slice(0, 8) : PICKS.map(n => world.countries[findCountry(world, n)]); $('found').innerHTML = l.map(c => `<button data-do="start" data-v="${world.countries.indexOf(c)}">${esc(c.name)}<small>${c.n} airports</small></button>`).join('') || '<p class="note">No country with two airports matches.</p>'; }
 async function startMode(mode, c) { const k = SCENARIOS.some(s => s.id === mode) ? 'scenario' : mode; const old = await readSave(k).catch(() => null); const go = () => begin(newGame(Game, world, mode, c, 1 + Math.floor(Math.random() * 1e9)), k, true); if (old && !old.over && old.time > 120) modal(`<h2>Replace your saved game?</h2><p>You have a ${k} game with ${plural(old.ports.length, 'airport')}. Starting a new one replaces it.</p>`, [['Start new', go, true], ['Keep it', closeModal]]); else go(); }
 function begin(game, k, fresh) {
-  closeModal(); g = game; slot = k; choosing = null; hover = -1; panel = null; connect = drag = undo = null; marks = []; view.attach(g); $('title').hidden = true; $('game').hidden = false; speed = 1; held = 0; saveAt = performance.now() + 15000; g.extra ||= { goal: 0, won: null };
+  closeModal(); view.lift = 0; g = game; slot = k; choosing = null; hover = -1; panel = null; connect = drag = undo = null; marks = []; view.attach(g); $('title').hidden = true; $('game').hidden = false; speed = 1; held = 0; saveAt = performance.now() + 15000; g.extra ||= { goal: 0, won: null };
   g.onEvent = onEvent; g.gain = gain; const pts = g.ports.map(p => [view.pos[p * 2], view.pos[p * 2 + 1]]); if (g.upcoming) pts.push([view.pos[g.upcoming.city * 2], view.pos[g.upcoming.city * 2 + 1]]); if (g.opts.kind === 'two' && fresh) view.flyTo(.6, .33, view.minZ); else view.fit(pts, phone() ? 70 : 150, phone() ? { t: 150, b: 120, l: 0, r: 0 } : undefined);
   const sc = SCENARIOS.find(s => s.id === g.opts.kind); if (fresh && sc) modal(`<h2>${sc.name}</h2><p>${sc.text}</p><p class="note">Gold in ${sc.gold} minutes, silver in ${sc.silver}. The clock stops while paused.</p>`, [['Start', closeModal, true]]); refresh(true);
 }
@@ -64,7 +64,9 @@ function showOver() {
   if (!g) return; speed = 0; save(); const d = g.date(); modal(`<h2>${g.over === 'money' ? 'The money ran out' : 'The crowds won'}</h2><p>Your airline ran for ${d.year > 1 ? plural(d.year - 1, 'year') + ' and ' : ''}${plural(d.month + 1, 'month')}.</p><div class="facts num"><div><span>People flown</span>${int(g.stat.delivered)}</div><div><span>Airports</span>${g.ports.length}</div><div><span>Countries</span>${g.owned.length}</div><div><span>Routes</span>${g.routeCount}</div></div>`, [['Try again', () => startAgain(), true], ['Main menu', () => { titleTab = 'main'; showTitle(); }]]);
 }
 function startAgain() { const k = g.opts.kind, s = g.opts.start; begin(newGame(Game, world, k, Array.isArray(s) ? s[0] : s, 1 + Math.floor(Math.random() * 1e9)), slot, true); }
-let toastT; function toast(text, bad, act) { clearTimeout(toastT); const t = $('toast'); t.hidden = !text; if (!text) return; t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(text)}</span>${act ? `<button data-do="${act[1]}">${act[0]}</button>` : ''}`; toastT = setTimeout(() => t.hidden = true, act ? 6000 : 4200); }
+let toastT, waitT, holdUntil = 0; function toast(text, bad, act) {
+  // Errors and Undo stay readable for a moment; ordinary news waits its turn.
+  clearTimeout(waitT); const now = performance.now(); if (text && !bad && !act && now < holdUntil) { waitT = setTimeout(() => g && toast(text), holdUntil - now); return; } holdUntil = text && (bad || act) ? now + 3200 : 0; clearTimeout(toastT); const t = $('toast'); t.hidden = !text; if (!text) return; t.className = bad ? 'bad' : ''; t.innerHTML = `<span>${esc(text)}</span>${act ? `<button data-do="${act[1]}">${act[0]}</button>` : ''}`; toastT = setTimeout(() => t.hidden = true, act ? 6000 : 4200); }
 function modal(html, btns, wasRunning = true) { modalOpen = true; $('modal').hidden = false; $('modal').innerHTML = `<div role="dialog" aria-modal="true">${html}<div class="btns">${btns.map((b, i) => `<button data-m="${i}" class="${b[2] ? 'main' : ''}">${b[0]}</button>`).join('')}</div></div>`; $('modal')._b = btns; $('modal').querySelector('button')?.focus({ preventScroll: true }); }
 function closeModal() { modalOpen = false; $('modal').hidden = true; }
 const no = why => { play('no'); toast(why, true); };
