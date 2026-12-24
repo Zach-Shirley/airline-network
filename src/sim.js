@@ -5,7 +5,7 @@ export const MONTH = 15;            // seconds per month
 export const MAX_PLANES = 6;        // per route
 export const SEATS = [12, 20, 32, 50, 80, 120, 180, 260];
 export const SPEEDS = 6;
-export const PATIENCE = 45;         // seconds an airport may stay overcrowded
+export const PATIENCE = 60;         // seconds an airport may stay overcrowded
 export const STARS = 5;
 const CHANGE = 3;                   // seconds of dislike for each extra flight
 const SLACK = 4;                    // a traveller takes a flight at most this much worse than the best way
@@ -24,7 +24,7 @@ export const OFFICE = [
 ];
 const LEVELCOST = 2.6;
 
-export function fareFor(km) { return 6 + .19 * Math.pow(km, .7); }
+export function fareFor(km) { return 6 + .3 * Math.pow(km, .62); }
 export function planePrice(seat, km) { return Math.round(260 * Math.pow(SEATS[seat] / 12, 1.22) + .15 * km); }
 const round5 = v => Math.round(v / 5) * 5;
 
@@ -44,7 +44,7 @@ export class Game {
     this.byCountry = world.countries.map(() => []); for (const c of this.city) this.byCountry[c.c].push(c.id);
     this.opts = { mode: 'career', seed: 1, start: null, cash: 1500, demand: 1, growth: 1, openEvery: 1, ...opts };
     this.rs = (this.opts.seed * 2654435761) >>> 0 || 1;
-    this.time = 0; this.tick = 0; this.cash = this.opts.cash; this.stars = STARS; this.starTimer = 0; this.over = null; this.redTime = 0;
+    this.time = 0; this.tick = 0; this.cash = this.opts.cash; this.stars = STARS; this.starTimer = 0; this.over = null; this.redTime = 0; this.calmUntil = 0;
     this.open = new Uint8Array(N); this.level = new Uint8Array(N); this.total = new Int32Array(N); this.crowd = new Float32Array(N); this.grace = new Float32Array(N); this.born = new Float32Array(N); this.acc = new Float32Array(N); this.ptr = new Int32Array(N);
     this.W = new Int32Array(N * N); this.F = new Float64Array(N * N);
     this.D = new Float32Array(N * N).fill(Infinity); this.next = new Int32Array(N * N).fill(-1);
@@ -93,7 +93,7 @@ export class Game {
   speedCost(r) { return r.spd + 1 >= SPEEDS ? Infinity : round5((120 + .05 * r.km) * (r.spd + 1) + r.n * 60 * Math.pow(SEATS[r.seat] / 12, .7) * (r.spd + 1)); }
   roomAt(l) { return Math.round(40 * Math.pow(1.45, l) * (1 + .15 * this.office.room)); }
   room(id) { return this.roomAt(this.level[id]); }
-  roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(170 * Math.pow(1.68, this.level[id])); }
+  roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(170 * Math.pow(1.78, this.level[id])); }
   officeCost(id) { const o = OFFICE.find(x => x.id === id), l = this.office[id]; return l >= o.max ? Infinity : Math.round(o.cost * Math.pow(LEVELCOST, l) / 100) * 100; }
   pay(v) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; return true; }
 
@@ -169,7 +169,7 @@ export class Game {
   }
   rate(id) { // new people per second
     const c = this.city[id], age = (this.time - this.born[id]) / 60, y = this.time / 60;
-    let r = .34 * c.size * this.opts.demand * Math.min(1, .5 + age * .35) * (1 + .05 * this.opts.growth * y + .0025 * this.opts.growth * y * y);
+    let r = .34 * c.size * this.opts.demand * Math.min(1, .5 + age * .35) * (1 + .05 * this.opts.growth * y + .0055 * this.opts.growth * y * y);
     const e = this.event; if (e?.kind === 'festival' && e.on && e.city === id) r *= 2; return r;
   }
   pick(u) {
@@ -218,17 +218,17 @@ export class Game {
     this.money(dt);
   }
   crowds(dt) {
-    const limit = this.patience();
+    const limit = this.patience(), calm = this.time < this.calmUntil ? .3 : 1; // after a closure the others hold on longer, so stars don't go all at once
     for (const u of this.ports) {
       this.spawn(u, dt); if (this.grace[u] > 0) { this.grace[u] -= dt; continue; }
       const full = this.total[u] / this.room(u);
-      if (full > 1) { this.crowd[u] += dt * Math.min(1.6, .6 + .4 * full); if (this.crowd[u] >= limit) this.close(u); } else if (this.crowd[u] > 0) this.crowd[u] = Math.max(0, this.crowd[u] - dt * 2);
+      if (full > 1) { this.crowd[u] += dt * calm * Math.min(1.6, .6 + .4 * full); if (this.crowd[u] >= limit) this.close(u); } else if (this.crowd[u] > 0) this.crowd[u] = Math.max(0, this.crowd[u] - dt * 2);
     }
     if (this.stars < STARS && this.opts.mode !== 'relaxed') { this.starTimer += dt; if (this.starTimer >= 6 * MONTH) { this.starTimer = 0; this.stars++; this.say('star', {}); } }
   }
   patience() { return PATIENCE * (1 + .2 * this.office.calm); }
   close(u) {
-    this.crowd[u] = 0; this.grace[u] = 25; const gone = this.giveUp(u, .35); this.stat.closures++; if (this.opts.mode !== 'relaxed') { this.stars--; this.starTimer = 0; } this.say('closed', { city: u, gone });
+    this.crowd[u] = 0; this.grace[u] = 25; this.calmUntil = this.time + 25; const gone = this.giveUp(u, .35); this.stat.closures++; if (this.opts.mode !== 'relaxed') { this.stars--; this.starTimer = 0; } this.say('closed', { city: u, gone });
     if (this.stars <= 0) this.end('crowds');
   }
   end(why) { this.over = why; this.say('over', { why }); }
@@ -289,13 +289,13 @@ export class Game {
     const pick = a => this.ports.map(p => Math.round(a[p] * 1000) / 1000);
     return { v: 1, cities: this.N, opts: this.opts, rs: this.rs, time: this.time, tick: this.tick, cash: this.cash, stars: this.stars, starTimer: this.starTimer, over: this.over, redTime: this.redTime, ports: this.ports.map(p => this.city[p].iata), level: pick(this.level), crowd: pick(this.crowd), grace: pick(this.grace), born: pick(this.born), acc: pick(this.acc),
       W, routes: this.routes.map(r => r && [this.ports.indexOf(r.a), this.ports.indexOf(r.b), r.seat, r.spd, +r.load.toFixed(3), r.carried, r.spent, r.made]), pl: this.pl.map(p => [p.r, p.dir, +p.t.toFixed(4), p.st, +p.wait.toFixed(2), p.held, p.d, p.c, p.f.map(f => Math.round(f * 100) / 100)]),
-      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, extra: this.extra };
+      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, calmUntil: this.calmUntil, extra: this.extra };
   }
   static load(world, s) {
     if (!s || s.v !== 1 || !Array.isArray(s.ports)) throw Error('This is not an Airline Network save.');
     const g = new Game(world, { ...s.opts, start: null }), id = new Map(g.city.map(c => [c.iata, c.id])), cc = new Map(world.countries.map((c, i) => [c.code, i]));
     if (s.cities !== g.N) throw Error('This save was made with a different world map.');
-    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'reserve', 'event', 'eventAt', 'extra']) g[k] = s[k]; g.opts.start = s.opts.start;
+    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
     Object.assign(g.office, s.office); Object.assign(g.managerOn, s.managerOn); Object.assign(g.stat, s.stat); Object.assign(g.perMin, s.perMin);
     g.owned = s.owned.map(c => cc.get(c)); for (const c of g.owned) g.has[c] = 1; g.ports = s.ports.map(p => id.get(p)); if (g.ports.includes(undefined)) throw Error('This save names an airport that is not on the map.');
     g.ports.forEach((p, i) => { g.open[p] = 1; for (const k of ['level', 'crowd', 'grace', 'born', 'acc']) g[k][p] = s[k][i]; }); g.unopened = g.unopened.map(l => l.filter(c => !g.open[c]));

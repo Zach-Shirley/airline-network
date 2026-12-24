@@ -6,6 +6,8 @@ export const STYLES = {
   careful: { every: 4, acts: 2, link: 'smart', keep: 1500, text: 'keeps cash back, upgrades early' },
   slow: { every: 14, acts: 2, link: 'near', text: 'looks every 14 seconds' },
   novice: { every: 9, acts: 1, link: 'random', late: true, text: 'connects at random, reacts late' },
+  calm: { every: 6, acts: 1, link: 'smart', bulk: true, text: 'ten actions a minute' },
+  person: { every: 4, acts: 1, link: 'smart', bulk: true, text: 'fifteen actions a minute, never pausing to think' },
   managers: { every: 6, acts: 2, link: 'smart', office: true, text: 'buys managers early' },
 };
 
@@ -43,7 +45,8 @@ export function makeBot(name, seed = 1) {
       if (t && t.n > 12 && g.pressure(t.r) > 1.2 && did(g.improve(t.r, keep))) continue;
       did(g.cash - g.roomCost(u) > keep && g.buyRoom(u));
     }
-    // 2. packed routes
+    // 2. packed routes; `bulk` uses the one-tap buttons a player has on the Network panel
+    if (S.bulk && acts) { const T = g.ports.filter(p => g.total[p] > g.room(p) * .75 && g.adj[p].length), R = g.routes.filter(r => r && g.pressure(r) > 1.2).sort((a, b) => g.pressure(b) - g.pressure(a)); if (R.length > 3) { for (const r of R) g.improve(r); acts--; } else if (T.length > 3) { for (const p of T) g.buyRoom(p); acts--; } if (!acts) return; }
     const packed = g.routes.filter(r => r && g.pressure(r) > (S.late ? 2.5 : 1.5)).sort((a, b) => g.pressure(b) - g.pressure(a));
     for (const r of packed) { if (!acts) return; did(g.improve(r, keep)); }
     // 3. join separate networks
