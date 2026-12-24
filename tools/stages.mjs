@@ -1,8 +1,8 @@
 // Speed at full size on real graphics hardware: node tools/big.mjs [airports] [phone]
 // Builds a large network, plays it at 4x and measures frames while panning and zooming.
-import { chromium } from 'playwright'; import { spawn } from 'node:child_process'; import os from 'node:os'; try { os.setPriority(10); } catch {}
+import { open } from './browser.mjs'; import { spawn } from 'node:child_process'; import os from 'node:os';
 const want = +(process.argv[2] || 500), srv = spawn(process.execPath, ['tools/serve.mjs', '5795'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(1); }, 50000); await new Promise(r => setTimeout(r, 400));
-const b = await chromium.launch({ channel: 'chromium', args: ['--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), c = await b.newContext({ viewport: { width: 1920, height: 1080 } }), p = await c.newPage(); await c.addInitScript(() => localStorage.setItem('airline-network:sound', 'false')); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH'));
+const b = await open('measure'), c = await b.newContext({ viewport: { width: 1920, height: 1080 } }), p = await c.newPage(); await c.addInitScript(() => localStorage.setItem('airline-network:sound', 'false')); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH'));
 await p.goto('http://127.0.0.1:5795/'); await p.waitForFunction("window.airline", null, { timeout: 15000 });
 console.log(await p.evaluate(want => { const { Game, world } = airline, g = new Game(world, { mode: 'relaxed', kind: 'relaxed', seed: 3, cash: 1e12, start: null }); g.extra = { goal: 18, won: null };
   const order = world.countries.map((c, i) => i).filter(i => world.countries[i].n > 2).sort((a, b) => world.countries[b].n - world.countries[a].n);

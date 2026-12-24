@@ -1,8 +1,8 @@
-import { chromium } from 'playwright'; import { spawn } from 'node:child_process';
-const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(); }, 35000); await new Promise(r => setTimeout(r, 400));
-const b = await chromium.launch({ channel: 'chromium', args: ['--mute-audio', '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1366, height: 768 } }); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH', Date.now() - t0)); const t0 = Date.now();
+import { open } from './browser.mjs'; import { spawn } from 'node:child_process';
+const srv = spawn(process.execPath, ['tools/serve.mjs', '5595'], { stdio: 'ignore' }); process.on('exit', () => srv.kill()); setTimeout(() => { console.log('time up'); process.exit(); }, 240000); await new Promise(r => setTimeout(r, 400));
+const b = await open(), p = await b.newPage({ viewport: { width: 1366, height: 768 } }); p.on('pageerror', e => console.log('ERR', e.message)); p.on('crash', () => console.log('CRASH', Date.now() - t0)); const t0 = Date.now();
 await p.goto('http://127.0.0.1:5595/'); await p.waitForFunction('window.airline'); await p.evaluate(() => airline.begin(airline.newGame(airline.Game, airline.world, 'career', airline.world.countries.findIndex(c => c.name === 'Madagascar'), 1), 'career', true));
-const step = async (n, f) => { try { await Promise.race([f(), new Promise((_, r) => setTimeout(() => r(Error('stuck')), 6000))]); console.log('ok', n, Date.now() - t0); } catch (e) { console.log('FAIL', n, e.message.split('\n')[0]); } };
+const step = async (n, f) => { try { await Promise.race([f(), new Promise((_, r) => setTimeout(() => r(Error('stuck')), 30000))]); console.log('ok', n, Date.now() - t0); } catch (e) { console.log('FAIL', n, e.message.split('\n')[0]); } };
 await p.waitForTimeout(1200);
 await step('countryAt', () => p.evaluate(() => airline.view.countryAt(300, 300)));
 await step('gl', async () => console.log(await p.evaluate(() => { const v = airline.view, gl = v.gl; return JSON.stringify([gl.getError(), v.line.length, v.tri.length, [...v.line.slice(0, 6)], [...v.tint.slice(0, 8)], [...v.tint.slice(1024, 1032)], Object.keys(v.pLand.u)]); })));

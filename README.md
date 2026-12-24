@@ -26,7 +26,8 @@ Then open http://127.0.0.1:5395/. There is no build step and nothing to install 
 - `src/sim.js` holds every rule and no page code. People are grouped by destination, not simulated one by one. Each destination has a shortest-path table, refreshed a few at a time, that counts flight time, changes and queues. Travellers also accept slightly longer ways round a queue, but only if each flight brings them strictly nearer the end, so nobody goes in circles.
 - `src/render.js` draws with WebGL 2. Land is redrawn only when the map moves, with a simpler coastline from far out.
 - `src/goals.js` has goals, modes and scenarios.
-- `npm test` runs the rules tests. `sh tools/both.sh 2 40` plays simulated games in several styles, `node tools/goals.mjs` times the scenarios, `node tools/big.mjs 500` measures speed at full size.
+- `npm test` runs the rules tests. `sh tools/both.sh 2 40` plays simulated games in several styles, `node tools/goals.mjs` times the scenarios, `bash ../render-turn.sh airline node tools/big.mjs 500` measures speed at full size.
+- Browser tools open Chrome through `tools/browser.mjs`: muted and at Idle priority. Run one at a time. The speed tools (`big`, `stages`, `idle`) need normal priority, so they only run during a `render-turn.sh` turn. Frame times from other tools mean nothing at Idle.
 
 ## Sources
 
