@@ -12,7 +12,7 @@ function randomNet(seed, ports = 40, extra = 30, opt = {}) {
   for (const x of g.routes) { while (r() < .5) g.buyPlane(x); while (r() < .4) g.buySeats(x); while (r() < .3) g.buySpeed(x); } return g;
 }
 const people = g => g.waiting() + g.aboard() + g.stat.delivered + g.stat.left;
-test('distances are right', () => { assert.ok(Math.abs(haversine(51.47, -.4543, 40.6398, -73.7789) - 5540) < 25); });
+test('distances are right', () => { assert.ok(Math.abs(haversine(51.47, -.4543, 40.6398, -73.7789) - 5540) < 25); const g = new Game(world); for (let i = 0; i < 500; i++) { const a = g.city[i * 2], b = g.city[1200 - i]; assert.ok(Math.abs(g.km(a.id, b.id) - haversine(a.lat, a.lon, b.lat, b.lon)) < .01); } });
 test('every table matches a brute-force shortest path', () => {
   for (let seed = 1; seed <= 12; seed++) {
     const g = randomNet(seed); for (let i = 0; i < 300; i++) g.step(); g.markAll(); g.flushRouting();

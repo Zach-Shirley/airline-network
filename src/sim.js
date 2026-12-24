@@ -1,9 +1,8 @@
 // All rules of the game. No page code here, so tests and simulated players use exactly what the player gets.
-import { haversine } from './geo.js';
 
 export const TICK = .1;             // seconds of game time per step
 export const MONTH = 15;            // seconds per month
-export const MAX_PLANES = 8;        // per route
+export const MAX_PLANES = 6;        // per route
 export const SEATS = [12, 20, 32, 50, 80, 120, 180, 260];
 export const SPEEDS = 6;
 export const PATIENCE = 45;         // seconds an airport may stay overcrowded
@@ -25,8 +24,8 @@ export const OFFICE = [
 ];
 const LEVELCOST = 2.6;
 
-export function fareFor(km) { return 5 + .16 * Math.pow(km, .7); }
-export function planePrice(seat, km) { return Math.round(260 * Math.pow(SEATS[seat] / 12, .9) + .12 * km); }
+export function fareFor(km) { return 6 + .19 * Math.pow(km, .7); }
+export function planePrice(seat, km) { return Math.round(260 * Math.pow(SEATS[seat] / 12, 1.22) + .15 * km); }
 const round5 = v => Math.round(v / 5) * 5;
 
 export class Heap { // small binary heap of (key, value)
@@ -41,6 +40,7 @@ export class Game {
     this.world = world;
     const N = this.N = world.cities.length;
     this.city = world.cities.map(([name, iata, c, lat, lon, pop], id) => ({ id, name, iata, c, lat, lon, pop, size: Math.max(.5, Math.min(3, Math.pow(pop / 1e6, .4))) }));
+    this.vec = new Float64Array(N * 3); for (const c of this.city) { const a = c.lat * Math.PI / 180, o = c.lon * Math.PI / 180; this.vec.set([Math.cos(a) * Math.cos(o), Math.cos(a) * Math.sin(o), Math.sin(a)], c.id * 3); }
     this.byCountry = world.countries.map(() => []); for (const c of this.city) this.byCountry[c.c].push(c.id);
     this.opts = { mode: 'career', seed: 1, start: null, cash: 1500, demand: 1, growth: 1, openEvery: 1, ...opts };
     this.rs = (this.opts.seed * 2654435761) >>> 0 || 1;
@@ -83,15 +83,15 @@ export class Game {
   }
 
   // ---------- prices ----------
-  countryPrice(c) { const n = this.byCountry[c].length; if (!n) return Infinity; return Math.round(900 * Math.pow(n, .75) * (1 + .22 * Math.max(0, this.owned.length - 1)) / 50) * 50; }
-  km(a, b) { const A = this.city[a], B = this.city[b]; return haversine(A.lat, A.lon, B.lat, B.lon); }
+  countryPrice(c) { const n = this.byCountry[c].length; if (!n) return Infinity; return Math.round(550 * Math.pow(n, .75) * Math.pow(1 + .45 * Math.max(0, this.owned.length - 1), 2.2) / 50) * 50; }
+  km(a, b) { const v = this.vec, i = a * 3, j = b * 3, x = v[i] - v[j], y = v[i + 1] - v[j + 1], z = v[i + 2] - v[j + 2]; return 12742 * Math.asin(Math.min(1, Math.sqrt(x * x + y * y + z * z) / 2)); }
   routePrice(a, b) { const km = this.km(a, b); return round5((120 + .22 * km) * (this.city[a].c === this.city[b].c ? 1 : 1.3) + planePrice(0, km)); }
   planeCost(r) { return round5(planePrice(r.seat, r.km)); }
   seatCost(r) { return r.seat + 1 >= SEATS.length ? Infinity : round5(100 + r.n * 1.1 * (planePrice(r.seat + 1, r.km) - planePrice(r.seat, r.km))); }
   speedCost(r) { return r.spd + 1 >= SPEEDS ? Infinity : round5((120 + .05 * r.km) * (r.spd + 1) + r.n * 60 * Math.pow(SEATS[r.seat] / 12, .7) * (r.spd + 1)); }
   roomAt(l) { return Math.round(40 * Math.pow(1.45, l) * (1 + .15 * this.office.room)); }
   room(id) { return this.roomAt(this.level[id]); }
-  roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(180 * Math.pow(1.5, this.level[id])); }
+  roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(170 * Math.pow(1.68, this.level[id])); }
   officeCost(id) { const o = OFFICE.find(x => x.id === id), l = this.office[id]; return l >= o.max ? Infinity : Math.round(o.cost * Math.pow(LEVELCOST, l) / 100) * 100; }
   pay(v) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; return true; }
 
@@ -162,7 +162,7 @@ export class Game {
   }
   rate(id) { // new people per second
     const c = this.city[id], age = (this.time - this.born[id]) / 60, y = this.time / 60;
-    let r = .22 * c.size * this.opts.demand * Math.min(1, .35 + age * .5) * (1 + .11 * this.opts.growth * y);
+    let r = .34 * c.size * this.opts.demand * Math.min(1, .35 + age * .4) * (1 + .05 * this.opts.growth * y + .0025 * this.opts.growth * y * y);
     const e = this.event; if (e?.kind === 'festival' && e.on && e.city === id) r *= 2; return r;
   }
   pick(u) {
