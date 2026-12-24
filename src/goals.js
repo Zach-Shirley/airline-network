@@ -48,5 +48,5 @@ export function newGame(Game, world, mode, start, seed, perks) { // perks: lasti
 // Call about once a second. Pays goal rewards; returns what just happened, if anything.
 export function checkGoals(g) {
   const sc = SCENARIOS.find(s => s.id === g.opts.kind); if (sc) { if (!g.extra.won && !g.over && sc.goals.every(([, n, f]) => f(g) >= n)) { g.extra.won = g.time / 60; return { won: sc, medal: medal(sc, g.extra.won) }; } return null; }
-  const goal = GOALS[g.extra.goal]; if (goal && goal.now(g) >= goal.need) { g.extra.goal++; g.cash += goal.reward; return { goal }; } return null;
+  const goal = GOALS[g.extra.goal]; if (goal && goal.now(g) >= goal.need) { g.extra.goal++; g.prize(goal.reward); return { goal }; } return null;
 }

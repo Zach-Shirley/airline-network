@@ -8,6 +8,8 @@ export const SPEEDS = 6;
 export const PATIENCE = 60;         // seconds an airport may stay overcrowded
 export const STARS = 5;
 export const DEAL_SIZE = 20, SHUT_SIZE = 60, SHUT_ROOM = .4; // airports joined in one network before contracts and hub closures begin
+export const GAP = 20;              // seconds after an airport opens before the next one is announced
+export const HOLD = 20, ENOUGH = .35; // a plane with fewer than this share of its seats taken waits this many seconds for more people
 const CHANGE = 3;                   // seconds of dislike for each extra flight
 const SLACK = 4;                    // a traveller takes a flight at most this much worse than the best way
 const WAITCAP = 25;
@@ -25,7 +27,7 @@ export const OFFICE = [
 ];
 const LEVELCOST = 2.6;
 
-export function fareFor(km) { return 6 + .3 * Math.pow(km, .62); }
+export function fareFor(km) { return 6 + .3 * Math.pow(km, .62) + .01 * Math.max(0, Math.min(km, 3000) - 400); } // the last part makes long trips worth the time and fuel
 export function planePrice(seat, km) { return Math.round(260 * Math.pow(SEATS[seat] / 12, 1.22) + .15 * km); }
 const round5 = v => Math.round(v / 5) * 5;
 
@@ -43,7 +45,7 @@ export class Game {
     this.city = world.cities.map(([name, iata, c, lat, lon, pop], id) => ({ id, name, iata, c, lat, lon, pop, size: Math.max(.5, Math.min(3, Math.pow(pop / 1e6, .4))) }));
     this.vec = new Float64Array(N * 3); for (const c of this.city) { const a = c.lat * Math.PI / 180, o = c.lon * Math.PI / 180; this.vec.set([Math.cos(a) * Math.cos(o), Math.cos(a) * Math.sin(o), Math.sin(a)], c.id * 3); }
     this.byCountry = world.countries.map(() => []); for (const c of this.city) this.byCountry[c.c].push(c.id);
-    this.opts = { mode: 'career', seed: 1, start: null, cash: 1500, demand: 1, growth: 1, openEvery: 1, ...opts };
+    this.opts = { mode: 'career', seed: 1, start: null, cash: 1500, demand: 1, growth: 1, openEvery: 1, gap: !opts.kind || ['career', 'relaxed', 'rush'].includes(opts.kind) ? GAP : 0, ...opts }; // scenarios keep the pace their medals were set for
     this.perk = { cash: 0, route: 0, gate: 0, room: 0, land: 0, boss: 0, third: 0, star: 0, ...this.opts.perks }; this.maxStars = STARS + this.perk.star;
     this.rs = (this.opts.seed * 2654435761) >>> 0 || 1;
     this.time = 0; this.tick = 0; this.cash = this.opts.cash + 600 * this.perk.cash; this.stars = this.maxStars; this.starTimer = 0; this.over = null; this.redTime = 0; this.calmUntil = 0;
@@ -56,8 +58,9 @@ export class Game {
     this.routes = []; this.freeR = []; this.routeCount = 0;
     this.pl = []; // planes
     this.owned = []; this.has = new Uint8Array(world.countries.length); this.unopened = world.countries.map((_, i) => this.byCountry[i].slice());
-    this.upcoming = null; this.office = {}; for (const o of OFFICE) this.office[o.id] = 0; this.managerOn = { mTerm: true, mFleet: true, mPlan: true }; this.reserve = 1000;
-    this.stat = { made: 0, delivered: 0, left: 0, legs: 0, flights: 0, earned: 0, flightCost: 0, spent: 0, closures: 0, km: 0, cross: 0 };
+    this.upcoming = null; this.nextAt = 0; this.office = {}; for (const o of OFFICE) this.office[o.id] = 0; this.managerOn = { mTerm: true, mFleet: true, mPlan: true }; this.reserve = 1000;
+    this.stat = { made: 0, delivered: 0, left: 0, legs: 0, flights: 0, earned: 0, flightCost: 0, spent: 0, closures: 0, km: 0, cross: 0, bRoute: 0, bFleet: 0, bRoom: 0, bLand: 0, bOffice: 0, prize: 0 }; // b: bought, by kind
+    this.asked = new Uint16Array(N * N); this.askedOld = new Uint16Array(N * N); this.askedAt = 0; this.askedSpan = 0; // new travellers from u to d, this minute and the one before
     this.perMin = { t: 0, earned: 0, cost: 0, pax: 0, incomeRate: 0, costRate: 0, paxRate: 0 };
     this.dirty = []; this.dirtyMark = new Uint8Array(N); this.refresh = 0; this.qref = 0;
     this.deal = null; this.dealAt = 420; this.shut = null; this.shutAt = 0; this.lastShut = -1; this.event = null; this.eventAt = 90; this.log = []; this.version = 0; // version changes when the network's shape changes
@@ -70,14 +73,19 @@ export class Game {
   say(type, data) { this.log.push({ type, t: this.time, ...data }); if (this.log.length > 60) this.log.shift(); this.onEvent?.(type, data); }
 
   // ---------- setup ----------
-  begin(starts) { for (const c of [].concat(starts)) { this.take(c); if (this.perk.third && this.unopened[c].length) this.openPort(this.unopened[c].shift()); } this.schedule(); }
+  begin(starts) { for (const c of [].concat(starts)) { this.easyPair(c); this.take(c); if (this.perk.third && this.unopened[c].length) this.openPort(this.unopened[c].shift()); } this.schedule(); }
+  // The biggest airport opens first, with the biggest partner whose route leaves money over. New York and Los Angeles used to be a start nobody could pay for.
+  easyPair(c) { const l = this.unopened[c]; if (l.length < 2) return; const i = l.findIndex((p, k) => k && this.routePrice(l[0], p) <= this.cash * .6); if (i > 1) l.splice(1, 0, l.splice(i, 1)[0]); }
+  allOpen() { return this.owned.every(c => !this.unopened[c].length); }
   take(c) { this.has[c] = 1; this.owned.push(c); const n = Math.min(2, this.unopened[c].length); for (let i = 0; i < n; i++) this.openPort(this.unopened[c].shift()); }
   openPort(id) {
     if (this.open[id]) return; this.open[id] = 1; this.born[id] = this.time; this.ports.push(id); this.version++;
     this.relabel(); this.markAll(); this.say('open', { city: id }); this.acc[id] = 4; // a small opening-day crowd
     if (this.office.mPlan && this.managerOn.mPlan) this.planSoon = (this.planSoon || []).concat(id);
   }
+  rest() { this.upcoming = null; const n = this.owned.filter(c => this.unopened[c].length).length; this.nextAt = n ? this.time + this.opts.gap / (1 + .25 * (n - 1)) : 0; if (n && !this.opts.gap) this.schedule(); }
   schedule() {
+    this.nextAt = 0;
     const left = this.owned.filter(c => this.unopened[c].length); if (!left.length) { this.upcoming = null; return; }
     // Bigger remaining lists come up more often; the next airport is announced ahead so it can be planned for.
     let sum = 0; for (const c of left) sum += Math.sqrt(this.unopened[c].length); let r = this.rnd() * sum, c = left[0]; for (const x of left) { r -= Math.sqrt(this.unopened[x].length); if (r <= 0) { c = x; break; } }
@@ -93,34 +101,35 @@ export class Game {
   planeCost(r) { return round5(planePrice(r.seat, r.km)); }
   seatCost(r) { return r.seat + 1 >= SEATS.length ? Infinity : round5(100 + r.n * 1.1 * (planePrice(r.seat + 1, r.km) - planePrice(r.seat, r.km))); }
   speedCost(r) { return r.spd + 1 >= SPEEDS ? Infinity : round5((120 + .05 * r.km) * (r.spd + 1) + r.n * 60 * Math.pow(SEATS[r.seat] / 12, .7) * (r.spd + 1)); }
-  roomAt(l) { return Math.round(40 * Math.pow(1.45, l) * (1 + .15 * this.office.room) * (1 + .08 * this.perk.room)); }
+  roomAt(l) { return Math.round(40 * Math.pow(1.65, l) * (1 + .15 * this.office.room) * (1 + .08 * this.perk.room)); }
   room(id) { return this.shut?.on && this.shut.city === id ? Math.round(this.roomAt(this.level[id]) * SHUT_ROOM) : this.roomAt(this.level[id]); }
   shutNow(id) { return !!this.shut?.on && this.shut.city === id; }
   roomCost(id) { return this.level[id] >= 14 ? Infinity : round5(170 * Math.pow(1.78, this.level[id])); }
   officeCost(id) { const o = OFFICE.find(x => x.id === id), l = this.office[id]; return l >= o.max ? Infinity : Math.round(o.cost * Math.pow(LEVELCOST, l) * (o.manager ? 1 - .25 * this.perk.boss : 1) / 100) * 100; }
-  pay(v) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; return true; }
+  pay(v, kind) { if (!(v <= this.cash)) return false; this.cash -= v; this.stat.spent += v; this.stat[kind] += v; return true; }
+  prize(v) { this.cash += v; this.stat.prize += v; }
 
   // ---------- player actions (each returns true when it happened) ----------
-  buyCountry(c) { if (this.has[c] || this.opts.fixed || !this.pay(this.countryPrice(c))) return false; this.take(c); if (!this.upcoming) this.schedule(); this.say('country', { c }); return true; }
+  buyCountry(c) { if (this.has[c] || this.opts.fixed || !this.pay(this.countryPrice(c), 'bLand')) return false; this.take(c); if (!this.upcoming && !this.nextAt) this.schedule(); this.say('country', { c }); return true; }
   routeBetween(a, b) { for (const r of this.adj[a]) { const R = this.routes[r]; if (R.a === b || R.b === b) return R; } return null; }
   allowed(a, b) { return a !== b && !!this.open[a] && !!this.open[b] && !this.routeBetween(a, b) && !this.ruleBlocks(a, b); }
   ruleBlocks(a, b) { // scenario rules; returns the reason in words, or ''
     const R = this.opts.rule; if (R === 'hub' && a !== this.ports[0] && b !== this.ports[0]) return `Every route here must touch ${this.city[this.ports[0]].name}`;
     if (R === 'long' && this.km(a, b) < 500) return 'Routes here must be at least 500 km'; return ''; }
   addRoute(a, b, free) {
-    if (!this.allowed(a, b)) return null; const cost = this.routePrice(a, b); if (!free && !this.pay(cost)) return null;
+    if (!this.allowed(a, b)) return null; const cost = this.routePrice(a, b); if (!free && !this.pay(cost, 'bRoute')) return null;
     const id = this.freeR.length ? this.freeR.pop() : this.routes.length, km = this.km(a, b);
-    const r = { id, a, b, km, n: 0, seat: 0, spd: 0, load: .6, q: [0, 0], w: [0, 0], carried: 0, spent: cost, made: this.time };
+    const r = { id, a, b, km, n: 0, seat: 0, spd: 0, load: .6, q: [0, 0], w: [0, 0], at: [0, 0], carried: 0, spent: cost, made: this.time };
     this.routes[id] = r; this.adj[a].push(id); this.adj[b].push(id); this.routeCount++; this.version++;
     this.newPlane(r); this.setWait(r, 0); this.setWait(r, 1); this.relabel(); this.markAll(); return r;
   }
-  newPlane(r) { const end = r.n % 2; r.n++; this.pl.push({ r: r.id, dir: end, t: 0, st: 1, wait: .4, held: 0, n: 0, d: [], c: [], f: [] }); }
-  buyPlane(r) { if (r.n >= MAX_PLANES || !this.pay(this.planeCost(r))) return false; r.spent += planePrice(r.seat, r.km); this.newPlane(r); this.setWait(r, 0); this.setWait(r, 1); return true; }
-  sellPlane(r) { if (r.n < 2) return false; const i = this.pl.findIndex(p => p.r === r.id); this.unload(this.pl[i], r); this.pl.splice(i, 1); r.n--; this.cash += round5(this.planeCost(r) * .5); return true; }
-  buySeats(r) { const c = this.seatCost(r); if (!this.pay(c)) return false; r.seat++; r.spent += c; return true; }
-  buySpeed(r) { const c = this.speedCost(r); if (!this.pay(c)) return false; r.spd++; r.spent += c; this.setWait(r, 0); this.setWait(r, 1); this.markAll(); return true; }
-  buyRoom(id) { if (!this.open[id] || this.shutNow(id) || !this.pay(this.roomCost(id))) return false; this.level[id]++; return true; }
-  buyOffice(id) { if (!this.pay(this.officeCost(id))) return false; this.office[id]++; if (id === 'speed' || id === 'board') for (const r of this.routes) if (r) { this.setWait(r, 0); this.setWait(r, 1); } if (id === 'mPlan') this.planSoon = this.ports.filter(p => !this.adj[p].length); return true; }
+  newPlane(r) { const end = r.n % 2; r.n++; r.at[end]++; /* at: planes at or heading for each end */ this.pl.push({ r: r.id, dir: end, t: 0, st: 1, wait: .4, held: 0, n: 0, d: [], c: [], f: [] }); }
+  buyPlane(r) { if (r.n >= MAX_PLANES || !this.pay(this.planeCost(r), 'bFleet')) return false; r.spent += planePrice(r.seat, r.km); this.newPlane(r); this.setWait(r, 0); this.setWait(r, 1); return true; }
+  sellPlane(r) { if (r.n < 2) return false; const i = this.pl.findIndex(p => p.r === r.id); const p = this.pl[i]; this.unload(p, r); r.at[p.st ? p.dir : p.dir ^ 1]--; this.pl.splice(i, 1); r.n--; this.cash += round5(this.planeCost(r) * .5); return true; }
+  buySeats(r) { const c = this.seatCost(r); if (!this.pay(c, 'bFleet')) return false; r.seat++; r.spent += c; return true; }
+  buySpeed(r) { const c = this.speedCost(r); if (!this.pay(c, 'bFleet')) return false; r.spd++; r.spent += c; this.setWait(r, 0); this.setWait(r, 1); this.markAll(); return true; }
+  buyRoom(id) { if (!this.open[id] || this.shutNow(id) || !this.pay(this.roomCost(id), 'bRoom')) return false; this.level[id]++; return true; }
+  buyOffice(id) { if (!this.pay(this.officeCost(id), 'bOffice')) return false; this.office[id]++; if (id === 'speed' || id === 'board') for (const r of this.routes) if (r) { this.setWait(r, 0); this.setWait(r, 1); } if (id === 'mPlan') this.planSoon = this.ports.filter(p => !this.adj[p].length); return true; }
   refund(r) { return round5(r.spent * .4); }
   unload(p, r) { const to = p.st ? (p.dir ? r.b : r.a) : (p.dir ? r.a : r.b); for (let i = 0; i < p.d.length; i++) this.arrive(to, p.d[i], p.c[i], p.f[i]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; }
   removeRoute(r) {
@@ -187,7 +196,7 @@ export class Game {
   }
   spawn(u, dt) {
     if (this.total[u] > this.room(u) * 1.6) return; let a = this.acc[u] + this.rate(u) * dt;
-    while (a >= 1) { a--; const d = this.pick(u); if (d < 0) break; this.add(u, d, 1, fareFor(this.km(u, d)) * (1 + .08 * this.office.fare)); this.stat.made++; } this.acc[u] = a;
+    while (a >= 1) { a--; const d = this.pick(u); if (d < 0) break; this.add(u, d, 1, fareFor(this.km(u, d)) * (1 + .08 * this.office.fare)); this.asked[u * this.N + d]++; this.stat.made++; } this.acc[u] = a;
   }
   board(p, r) { // fill from everyone who accepts this flight, starting where the last flight stopped so nobody is skipped for ever
     const u = p.dir ? r.b : r.a, v = p.dir ? r.a : r.b, { N, W, F, listed } = this, L = this.want[u], cap = SEATS[r.seat]; let i = this.ptr[u];
@@ -215,7 +224,9 @@ export class Game {
     const P = this.ports, n = P.length;
     for (let i = 0, k = Math.ceil(n / 6); i < k; i++) this.countQueues(P[this.qref++ % n]);
     if (this.tick % 2 === 0) for (let i = 0, k = Math.ceil(n / 60); i < k; i++) this.mark(P[this.refresh++ % n]);
-    if (this.upcoming && this.time >= this.upcoming.at) { const id = this.upcoming.city, l = this.unopened[this.city[id].c]; l.splice(l.indexOf(id), 1); this.openPort(id); this.schedule(); }
+    if (this.upcoming && this.time >= this.upcoming.at) { const id = this.upcoming.city, l = this.unopened[this.city[id].c]; l.splice(l.indexOf(id), 1); this.openPort(id); this.rest(); }
+    if (this.nextAt && this.time >= this.nextAt) this.schedule();
+    if (this.time - this.askedAt >= 60) { const old = this.askedOld; this.askedOld = this.asked; this.asked = old.fill(0); this.askedSpan = this.time - this.askedAt; this.askedAt = this.time; }
     this.crowds(dt); this.fly(dt); this.events(); this.shutdowns(); this.deals(dt);
     if (this.tick % 10 === 0) this.managers();
     this.money(dt);
@@ -242,9 +253,10 @@ export class Game {
       const p = this.pl[i], r = this.routes[p.r];
       if (p.st) {
         if ((p.wait -= dt) > 0 || r.a === shut || r.b === shut) continue; this.board(p, r); const cap = SEATS[r.seat];
-        // A nearly empty plane holds a while for more people, unless people wait at the other end.
-        if (p.n < cap * .35 && p.held < 8 && !(r.q[p.dir ? 0 : 1] > cap * .6)) { p.held += .5; p.wait = .5; continue; }
-        p.held = 0; p.st = 0; p.t = 0; const c = this.flightCost(r); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
+        // A nearly empty plane holds for more people. An empty one stays put, unless people at the other end have no plane to take them.
+        const o = p.dir ^ 1, need = r.q[o] - r.at[o] * cap;
+        if (p.n < cap * ENOUGH && need <= cap * .6) { if (!p.n && need <= 0) { p.held = 0; p.wait = .45; continue; } if (p.held < HOLD) { p.held += .5; p.wait = .45; continue; } }
+        p.held = 0; p.st = 0; p.t = 0; r.at[p.dir]--; r.at[o]++; const c = this.flightCost(r); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
       } else if ((p.t += dt * r.pace * (storm ? this.weather(r) : 1)) >= 1) { const to = p.dir ? r.a : r.b; for (let j = 0; j < p.d.length; j++) this.arrive(to, p.d[j], p.c[j], p.f[j]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; p.dir ^= 1; p.t = 0; p.st = 1; p.wait = gate; }
     }
   }
@@ -281,7 +293,7 @@ export class Game {
     const D = this.deal; if (!this.opts.deals) return;
     if (!D) { if (this.time >= this.dealAt) this.offer(); return; }
     if (!D.on) { if (this.time >= D.until) this.refuse(); return; }
-    if (D.failed || this.time >= D.until || D.need && D.got >= D.need) { const won = !D.failed && (!D.need || D.got >= D.need); this.cash += won ? D.pay * D.size2 : -D.fine; if (!won) this.disperse(D); else (this.extra ||= {}).know = (this.extra.know || 0) + D.know; this.say('dealEnd', { d: D, won }); this.nextDeal(); return; }
+    if (D.failed || this.time >= D.until || D.need && D.got >= D.need) { const won = !D.failed && (!D.need || D.got >= D.need); this.prize(won ? D.pay * D.size2 : -D.fine); if (!won) this.disperse(D); else (this.extra ||= {}).know = (this.extra.know || 0) + D.know; this.say('dealEnd', { d: D, won }); this.nextDeal(); return; }
     if (this.time < D.from || this.time > D.stop) return;
     D.acc += D.flow * D.size * dt; while (D.acc >= 1) {
       D.acc--; let u, d; if (D.kind === 'games') { d = D.city; const l = this.comps.get(this.comp[d]).list; u = l[Math.floor(this.rnd() * l.length)]; if (u === d) continue; }
@@ -323,6 +335,15 @@ export class Game {
   improve(r, keep = 0) { const f = this.nextFix(r); if (!f || this.cash - f[1] < keep) return false; return f[0] === 'plane' ? this.buyPlane(r) : f[0] === 'seats' ? this.buySeats(r) : this.buySpeed(r); }
 
   // ---------- questions the screen asks ----------
+  asking(u, d) { const k = u * this.N + d, t = this.time - this.askedAt; return (this.askedOld[k] + this.asked[k]) * 60 / Math.max(20, this.askedSpan + t); } // new travellers a minute
+  trip(u, d) { const path = this.path(u, d); let km = 0; if (path) for (let i = 1; i < path.length; i++) km += this.km(path[i - 1], path[i]); return path && { path, km }; }
+  // Where the people at an airport finally want to go, whichever plane they take first.
+  wanted(u) { this.flushRouting(); const out = []; for (const d of this.ports) if (d !== u) { const n = this.W[u * this.N + d], rate = this.asking(u, d); if (n || rate >= 1) out.push({ d, n, rate, direct: this.routeBetween(u, d), trip: null }); } out.sort((a, b) => b.n - a.n || b.rate - a.rate); return out; }
+  // Pairs of airports with many travellers and no direct route, worst detours first.
+  missing(max = 12) {
+    this.flushRouting(); const l = [], P = this.ports; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const a = P[i], b = P[j]; if (this.comp[a] !== this.comp[b]) continue; const rate = this.asking(a, b) + this.asking(b, a); if (rate >= 2 && this.allowed(a, b)) l.push({ a, b, rate }); }
+    l.sort((x, y) => y.rate - x.rate); const out = []; for (const x of l.slice(0, 80)) { const t = this.trip(x.a, x.b); if (t) { x.trip = t; x.km = this.km(x.a, x.b); x.score = x.rate * (t.km - x.km + 60 * (t.path.length - 2)); out.push(x); } } return out.sort((x, y) => y.score - x.score).slice(0, max);
+  }
   waiting() { let s = 0; for (const p of this.ports) s += this.total[p]; return s; }
   aboard() { let s = 0; for (const p of this.pl) s += p.n; return s; }
   date() { const m = Math.floor(this.time / MONTH); return { month: m % 12, year: 1 + Math.floor(m / 12) }; }
@@ -337,19 +358,20 @@ export class Game {
     const pick = a => this.ports.map(p => Math.round(a[p] * 1000) / 1000);
     return { v: 1, cities: this.N, opts: this.opts, rs: this.rs, time: this.time, tick: this.tick, cash: this.cash, stars: this.stars, starTimer: this.starTimer, over: this.over, redTime: this.redTime, ports: this.ports.map(p => this.city[p].iata), level: pick(this.level), crowd: pick(this.crowd), grace: pick(this.grace), born: pick(this.born), acc: pick(this.acc),
       W, routes: this.routes.map(r => r && [this.ports.indexOf(r.a), this.ports.indexOf(r.b), r.seat, r.spd, +r.load.toFixed(3), r.carried, r.spent, r.made]), pl: this.pl.map(p => [p.r, p.dir, +p.t.toFixed(4), p.st, +p.wait.toFixed(2), p.held, p.d, p.c, p.f.map(f => Math.round(f * 100) / 100)]),
-      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, deal: this.deal, dealAt: this.dealAt, shut: this.shut, shutAt: this.shutAt, lastShut: this.lastShut, calmUntil: this.calmUntil, extra: this.extra };
+      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, nextAt: this.nextAt, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, deal: this.deal, dealAt: this.dealAt, shut: this.shut, shutAt: this.shutAt, lastShut: this.lastShut, calmUntil: this.calmUntil, extra: this.extra };
   }
   static load(world, s) {
     if (!s || s.v !== 1 || !Array.isArray(s.ports)) throw Error('This is not an Airline Network save.');
     const g = new Game(world, { ...s.opts, start: null }), id = new Map(g.city.map(c => [c.iata, c.id])), cc = new Map(world.countries.map((c, i) => [c.code, i]));
     if (s.cities !== g.N) throw Error('This save was made with a different world map.');
-    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil', 'deal', 'dealAt', 'shut', 'shutAt', 'lastShut']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
+    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'nextAt', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil', 'deal', 'dealAt', 'shut', 'shutAt', 'lastShut']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
     Object.assign(g.office, s.office); Object.assign(g.managerOn, s.managerOn); Object.assign(g.stat, s.stat); Object.assign(g.perMin, s.perMin);
     g.owned = s.owned.map(c => cc.get(c)); for (const c of g.owned) g.has[c] = 1; g.ports = s.ports.map(p => id.get(p)); if (g.ports.includes(undefined)) throw Error('This save names an airport that is not on the map.');
     g.ports.forEach((p, i) => { g.open[p] = 1; for (const k of ['level', 'crowd', 'grace', 'born', 'acc']) g[k][p] = s[k][i]; }); g.unopened = g.unopened.map(l => l.filter(c => !g.open[c]));
     for (let i = 0; i < s.W.length; i += 4) g.add(s.W[i], s.W[i + 1], s.W[i + 2], s.W[i + 3]);
-    s.routes.forEach((x, i) => { if (!x) { g.routes[i] = null; g.freeR.push(i); return; } const a = g.ports[x[0]], b = g.ports[x[1]]; g.routes[i] = { id: i, a, b, km: g.km(a, b), n: 0, seat: x[2], spd: x[3], load: x[4], q: [0, 0], w: [0, 0], carried: x[5], spent: x[6], made: x[7] }; g.adj[a].push(i); g.adj[b].push(i); g.routeCount++; });
+    s.routes.forEach((x, i) => { if (!x) { g.routes[i] = null; g.freeR.push(i); return; } const a = g.ports[x[0]], b = g.ports[x[1]]; g.routes[i] = { id: i, a, b, km: g.km(a, b), n: 0, seat: x[2], spd: x[3], load: x[4], q: [0, 0], w: [0, 0], at: [0, 0], carried: x[5], spent: x[6], made: x[7] }; g.adj[a].push(i); g.adj[b].push(i); g.routeCount++; });
     g.pl = s.pl.map(x => { g.routes[x[0]].n++; return { r: x[0], dir: x[1], t: x[2], st: x[3], wait: x[4], held: x[5], d: x[6].slice(), c: x[7].slice(), f: x[8].slice(), n: x[7].reduce((a, b) => a + b, 0) }; });
+    for (const p of g.pl) g.routes[p.r].at[p.st ? p.dir : p.dir ^ 1]++; g.askedAt = g.time;
     for (const r of g.routes) if (r) { g.setWait(r, 0); g.setWait(r, 1); } g.relabel(); g.markAll(); g.flushRouting(); for (const p of g.ports) g.countQueues(p); return g;
   }
 }

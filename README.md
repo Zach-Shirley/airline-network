@@ -22,12 +22,13 @@ Then open http://127.0.0.1:5395/. There is no build step and nothing to install 
 
 - Drag from one airport to another to open a route, or press **Connect** and pick two.
 - Drag the sea or land to move, wheel or pinch to zoom, click anything for details.
+- Click an airport to see where its people want to end up. **Network, Shortcuts** lists busy pairs of cities with no direct route. Click your cash to see where the money goes.
 - **Network** lists what is packed and upgrades all of it with one press. **Head Office** has company-wide improvements, and managers who do routine work for you.
 - Keys: Space pause, 1 to 3 speed, C connect, N network, M countries, H head office, G goals, F show everything, Esc close.
 - Career, Relaxed (you can't lose), Rush, and six scenarios with medals. 18 career goals.
 - Goals, contracts and medals earn know-how, which buys lasting upgrades for your next Career or Rush game.
 - Big airlines get contract offers to take or leave, and their busiest hubs sometimes shut for repairs after a warning.
-- Saves by itself every 20 seconds (every minute in very large games) and keeps the save before as a backup. Menu has saving to and loading from a file.
+- Saves by itself every 20 seconds (every minute in very large games) and keeps the save before as a backup. Three save slots, in the browser. The menu can also download a backup file and load one.
 
 ## How it works
 
@@ -36,6 +37,7 @@ Then open http://127.0.0.1:5395/. There is no build step and nothing to install 
 - `src/goals.js` has goals, modes and scenarios. `src/skills.js` has know-how, the points and upgrades kept between games.
 - Contracts start at 20 joined airports and hub closures at 60, both in `src/sim.js`. `node tools/shuts.mjs hub Japan` shows what each closure does to a simulated airline.
 - `npm test` runs the rules tests. `sh tools/both.sh 2 40` plays simulated games in several styles, `node tools/goals.mjs` times the scenarios, `bash ../render-turn.sh airline node tools/big.mjs 500` measures speed at full size.
+- `node tools/slots.mjs [phone]` checks save slots, using saves made by the first release (`tests/old-saves.json`), and the destination and money panels.
 - Browser tools open Chrome through `tools/browser.mjs`: muted and at Idle priority. Run one at a time. The speed tools (`big`, `stages`, `idle`) need normal priority, so they only run during a `render-turn.sh` turn. Frame times from other tools mean nothing at Idle.
 
 ## Sources

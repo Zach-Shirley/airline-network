@@ -65,7 +65,7 @@ export function makeBot(name, seed = 1) {
     }
     if (S.office && acts) for (const m of ['mTerm', 'mFleet', 'mPlan']) if (!g.office[m] && did(g.buyOffice(m))) return;
     // 4. grow
-    if (acts && (!g.upcoming || S.grab || g.cash > 15000)) {
+    if (acts && (g.allOpen() || S.grab || g.cash > 15000)) {
       let best = -1, bs = Infinity;
       for (let c = 0; c < g.has.length; c++) if (!g.has[c] && g.byCountry[c].length > 1) {
         const d = Math.min(...g.owned.map(o => g.byCountry[o].length ? g.km(g.byCountry[o][0], g.byCountry[c][0]) : 9e9));
