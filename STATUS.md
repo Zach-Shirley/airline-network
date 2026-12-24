@@ -1,10 +1,8 @@
 # Airline Network: status
 
-23 December 2026. Complete first version, local only, waiting for Foundry's check and Zach's play.
+23 December 2026. Complete first version, live at https://zach-shirley.github.io/airline-network/
 
 **Open it:** `npm start` in this folder, then http://127.0.0.1:5395/
-
-**The game Zach meant** is almost certainly Fly Corp: same transfers, limits and country buying. Its reviews complain about broken saves; nothing found confirms slowness as it grows. Ours shares the kind of play, not its name, look, maps or numbers.
 
 ## Checked
 - Routing matches a brute-force shortest path on 12 random networks. No traveller or fare is lost while routes are built and removed. Everyone with a way there arrives.
@@ -22,6 +20,6 @@
 - One giant hub works well for the first 12 minutes or so; whether hubs against direct routes feels like a real choice needs a person.
 - No upgrades that carry over between games yet.
 
-## Needs Zach
+## Needs a person
 - Is the first ten minutes fun, and is the pressure right?
 - Are the colours and map to his taste?

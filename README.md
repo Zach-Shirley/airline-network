@@ -4,9 +4,15 @@ Join real airports with routes and keep everyone moving as your airline grows fr
 
 Everyone who turns up at an airport wants to go somewhere. They find their own way through your network and change planes when they must. Terminals only hold so many people: if one stays overcrowded for about a minute it closes for a while and you lose one of five stars. New airports keep opening in the countries you own, and you can buy any country, near or far.
 
-**Status:** first complete version, built 23 December 2026. Local only.
+**Play it now:** https://zach-shirley.github.io/airline-network/
 
-## Play
+![A worldwide airline at 500 airports](picture.png)
+
+*Staged at full size for a speed test, with extra cash.*
+
+**Status:** first complete version, built 23 December 2026. Tested with scripts and simulated players at desktop and phone sizes. Not yet tested on a real phone, in Safari or Firefox, or by a person playing for long.
+
+## Run it yourself
 
 ```
 npm start
