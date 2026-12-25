@@ -174,10 +174,16 @@ export class Game {
   // May people at u bound for d board route r (to v)? The remaining journey must get strictly shorter, so nobody can go in circles.
   accepts(r, u, v, d) { if (v === d) return true; const N = this.N, a = this.D[v * N + d], b = this.D[u * N + d]; return a < b && a + this.edge[r.id * 2 + (r.a === u ? 0 : 1)] <= b + SLACK; }
 
+  // Cash was seen as "not a number" once, on 25 December 2026, and the cause was not found. One broken fare would ruin a career for good,
+  // so a bad sum is replaced here and reported as an error with what is needed to trace it. It should never run.
+  mend(v, instead, where, data) {
+    if (Number.isFinite(v)) return v; if (!this.broken) { this.broken = { where, value: String(v), time: this.time, tick: this.tick, seed: this.opts.seed, ...data }; console.error('Airline Network: a sum broke. ' + JSON.stringify(this.broken)); } return instead;
+  }
+
   // ---------- people ----------
-  add(u, d, n, f) { const k = u * this.N + d; this.W[k] += n; this.F[k] += f; this.total[u] += n; if (!this.listed[k]) { this.listed[k] = 1; this.want[u].push(d); } }
+  add(u, d, n, f) { const k = u * this.N + d; f = this.mend(f, n * fareFor(this.km(u, d)), 'fare added', { u, d, n }); this.W[k] += n; this.F[k] += f; this.total[u] += n; if (!this.listed[k]) { this.listed[k] = 1; this.want[u].push(d); } }
   arrive(u, d, n, f) {
-    if (u === d) { this.cash += f; const s = this.stat, m = this.perMin; s.delivered += n; if (this.deal?.on && this.deal.city === u) this.deal.got += n; s.earned += f; m.earned += f; m.pax += n; this.gain?.(u, f); } else this.add(u, d, n, f);
+    if (u === d) { f = this.mend(f, n * fareFor(500), 'fare paid', { d, n }); this.cash += f; const s = this.stat, m = this.perMin; s.delivered += n; if (this.deal?.on && this.deal.city === u) this.deal.got += n; s.earned += f; m.earned += f; m.pax += n; this.gain?.(u, f); } else this.add(u, d, n, f);
   }
   rate(id) { // new people per second
     const c = this.city[id], age = (this.time - this.born[id]) / 60, y = this.time / 60;
@@ -204,7 +210,7 @@ export class Game {
       if (i >= L.length) i = 0;
       const d = L[i], k = u * N + d, w = W[k];
       if (!w) { listed[k] = 0; L[i] = L[L.length - 1]; L.pop(); continue; }
-      if (this.accepts(r, u, v, d)) { const take = Math.min(w, cap - p.n), f = take === w ? F[k] : F[k] * take / w; W[k] -= take; F[k] = take === w ? 0 : F[k] - f; this.total[u] -= take; const j = p.d.indexOf(d); if (j < 0) { p.d.push(d); p.c.push(take); p.f.push(f); } else { p.c[j] += take; p.f[j] += f; } p.n += take; if (take < w) break; }
+      if (this.accepts(r, u, v, d)) { F[k] = this.mend(F[k], w * fareFor(this.km(u, d)), 'fares waiting', { u, d, w }); const take = Math.min(w, cap - p.n), f = take === w ? F[k] : F[k] * take / w; W[k] -= take; F[k] = take === w ? 0 : F[k] - f; this.total[u] -= take; const j = p.d.indexOf(d); if (j < 0) { p.d.push(d); p.c.push(take); p.f.push(f); } else { p.c[j] += take; p.f[j] += f; } p.n += take; if (take < w) break; }
       i++;
     }
     this.ptr[u] = i;
@@ -256,7 +262,7 @@ export class Game {
         // A nearly empty plane holds for more people. An empty one stays put, unless people at the other end have no plane to take them.
         const o = p.dir ^ 1, need = r.q[o] - r.at[o] * cap;
         if (p.n < cap * ENOUGH && need <= cap * .6) { if (!p.n && need <= 0) { p.held = 0; p.wait = .45; continue; } if (p.held < HOLD) { p.held += .5; p.wait = .45; continue; } }
-        p.held = 0; p.st = 0; p.t = 0; r.at[p.dir]--; r.at[o]++; const c = this.flightCost(r); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
+        p.held = 0; p.st = 0; p.t = 0; r.at[p.dir]--; r.at[o]++; const c = this.mend(this.flightCost(r), 100, 'flight cost', { km: r.km, seat: r.seat, fuel: this.office.fuel }); this.cash -= c; this.stat.flightCost += c; this.perMin.cost += c; this.stat.flights++; this.stat.legs += p.n; this.stat.km += r.km; r.carried += p.n; r.load += (p.n / cap - r.load) * .15;
       } else if ((p.t += dt * r.pace * (storm ? this.weather(r) : 1)) >= 1) { const to = p.dir ? r.a : r.b; for (let j = 0; j < p.d.length; j++) this.arrive(to, p.d[j], p.c[j], p.f[j]); p.d.length = p.c.length = p.f.length = 0; p.n = 0; p.dir ^= 1; p.t = 0; p.st = 1; p.wait = gate; }
     }
   }
@@ -358,13 +364,13 @@ export class Game {
     const pick = a => this.ports.map(p => Math.round(a[p] * 1000) / 1000);
     return { v: 1, cities: this.N, opts: this.opts, rs: this.rs, time: this.time, tick: this.tick, cash: this.cash, stars: this.stars, starTimer: this.starTimer, over: this.over, redTime: this.redTime, ports: this.ports.map(p => this.city[p].iata), level: pick(this.level), crowd: pick(this.crowd), grace: pick(this.grace), born: pick(this.born), acc: pick(this.acc),
       W, routes: this.routes.map(r => r && [this.ports.indexOf(r.a), this.ports.indexOf(r.b), r.seat, r.spd, +r.load.toFixed(3), r.carried, r.spent, r.made]), pl: this.pl.map(p => [p.r, p.dir, +p.t.toFixed(4), p.st, +p.wait.toFixed(2), p.held, p.d, p.c, p.f.map(f => Math.round(f * 100) / 100)]),
-      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, nextAt: this.nextAt, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, deal: this.deal, dealAt: this.dealAt, shut: this.shut, shutAt: this.shutAt, lastShut: this.lastShut, calmUntil: this.calmUntil, extra: this.extra };
+      owned: this.owned.map(c => this.world.countries[c].code), upcoming: this.upcoming, nextAt: this.nextAt, office: this.office, managerOn: this.managerOn, reserve: this.reserve, stat: this.stat, perMin: this.perMin, event: this.event, eventAt: this.eventAt, deal: this.deal, dealAt: this.dealAt, shut: this.shut, shutAt: this.shutAt, lastShut: this.lastShut, broken: this.broken, calmUntil: this.calmUntil, extra: this.extra };
   }
   static load(world, s) {
     if (!s || s.v !== 1 || !Array.isArray(s.ports)) throw Error('This is not an Airline Network save.');
     const g = new Game(world, { ...s.opts, start: null }), id = new Map(g.city.map(c => [c.iata, c.id])), cc = new Map(world.countries.map((c, i) => [c.code, i]));
     if (s.cities !== g.N) throw Error('This save was made with a different world map.');
-    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'nextAt', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil', 'deal', 'dealAt', 'shut', 'shutAt', 'lastShut']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
+    for (const k of ['rs', 'time', 'tick', 'cash', 'stars', 'starTimer', 'over', 'redTime', 'upcoming', 'nextAt', 'reserve', 'event', 'eventAt', 'extra', 'calmUntil', 'deal', 'dealAt', 'shut', 'shutAt', 'lastShut', 'broken']) g[k] = s[k] ?? g[k]; g.opts.start = s.opts.start;
     Object.assign(g.office, s.office); Object.assign(g.managerOn, s.managerOn); Object.assign(g.stat, s.stat); Object.assign(g.perMin, s.perMin);
     g.owned = s.owned.map(c => cc.get(c)); for (const c of g.owned) g.has[c] = 1; g.ports = s.ports.map(p => id.get(p)); if (g.ports.includes(undefined)) throw Error('This save names an airport that is not on the map.');
     g.ports.forEach((p, i) => { g.open[p] = 1; for (const k of ['level', 'crowd', 'grace', 'born', 'acc']) g[k][p] = s[k][i]; }); g.unopened = g.unopened.map(l => l.filter(c => !g.open[c]));

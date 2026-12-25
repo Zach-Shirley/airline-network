@@ -31,7 +31,11 @@
 - **Screens:** final destinations at each airport, Shortcuts list, money panel, three save slots. Saves from the first release move into slots by themselves.
 - Checked: 24 rules tests, `tools/slots.mjs` and `tools/late.mjs` at both sizes, `tools/paths.mjs`. In 108 simulated 12-minute starts over 12 countries, 5 were lost, all by careless players. Careless and slow careers still end at 16 to 21 minutes. Not checked: frame rate in the browser after this change (rules and lists were timed at 500 airports and are quick).
 
+## Fixed 25 December 2026 (not published yet)
+- Clicking into another window pauses. The click, tap or key that comes back only resumes. `tools/away.mjs [phone]` checks it with a made-up blur event, not a real window switch.
+
 ## Rough or next
+- **Open: cash was once "not a number"** (`$NaNB`) in a tester's Japan career with one route, reloaded, then stepped fast to the end. Both cash and the rate per minute broke, so a fare or flight cost did. Cause not found: every distance and price in the data is valid, and 428 replays in Chromium (16 of them in a fresh engine) and 16 in Node were clean. A guard in `src/sim.js` (`mend`) now replaces a bad sum and logs "a sum broke" with details, also kept in the save as `broken`. If that error ever shows, start there.
 - Adding direct routes now grows an airline a little faster than one hub per country (six simulated careers), but a hub is still a safe way to play.
 - Hub closures cost a leading player a star now and then, but star loss alone rarely ends a big career.
 - Some simulated careers fall apart within a minute in the middle game (Japan is the usual one).

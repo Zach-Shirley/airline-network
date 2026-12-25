@@ -35,3 +35,11 @@ test('the money list explains every dollar', () => {
   const s = g.stat; assert.ok(Math.abs(s.spent - (s.bRoute + s.bFleet + s.bRoom + s.bLand + s.bOffice)) < .01); assert.ok(Math.abs(cash + s.earned + s.prize - s.flightCost - s.spent - g.cash) < 1); assert.ok(s.prize > 0);
 });
 test('long trips pay more, and a longer trip never pays less', () => { for (let k = 100; k < 18000; k += 100) assert.ok(fareFor(k + 100) > fareFor(k)); assert.ok(fareFor(3000) > 1.5 * fareFor(1000)); });
+test('a broken fare or cost never reaches the cash, and is reported once', () => {
+  const said = [], was = console.error; console.error = m => said.push(m);
+  try {
+    const [g, r] = pair(); g.add(r.a, r.b, 5, NaN); g.F[r.b * g.N + r.a] = NaN; g.W[r.b * g.N + r.a] = 0; g.add(r.b, r.a, 5, 50); g.add(r.a, r.b, 20, 200); run(g, 60); assert.ok(g.stat.delivered >= 25); assert.ok(Number.isFinite(g.cash) && Number.isFinite(g.perMin.incomeRate)); assert.equal(said.length, 1); assert.match(said[0], /fare added/); assert.equal(Game.load(world, structuredClone(g.save())).broken.where, 'fare added');
+    const [h, q] = pair(); h.office.fuel = undefined; h.add(q.a, q.b, 12, 120); run(h, 20); assert.ok(Number.isFinite(h.cash)); assert.match(said[1], /flight cost/);
+  } finally { console.error = was; }
+  const ok = newGame(Game, world, 'relaxed', C('Japan'), 4), bot = makeBot('person', 4); for (let i = 0; i < 6000; i++) { ok.step(); if (i % 5 === 0) bot(ok); } assert.equal(ok.broken, undefined);
+});

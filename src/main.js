@@ -7,7 +7,7 @@ import { play, setSound } from './audio.js';
 import { esc, int, money, short, plural, icon, star, put } from './ui.js';
 
 const $ = id => document.getElementById(id), touch = matchMedia('(pointer: coarse)'), calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
-let world, view, g = null, speed = 1, held = 0, last = 0, panel = null, hover = -1, drag = null, connect = null, slot = 's1', choosing = null, search = '', tab = 'trouble', undo = null, marks = [], modalOpen = false, saveAt = 0, slowUI = 0, countryOrder = [], problems = 0;
+let world, view, g = null, speed = 1, held = 0, last = 0, panel = null, hover = -1, drag = null, connect = null, slot = 's1', choosing = null, search = '', tab = 'trouble', undo = null, marks = [], modalOpen = false, saveAt = 0, slowUI = 0, countryOrder = [], problems = 0, away = false;
 const D = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const cname = c => world.countries[c].name, city = p => g.city[p].name, phone = () => innerWidth <= 760;
 
@@ -58,7 +58,7 @@ function showChoose(mode) {
 function found() { const q = search.trim().toLowerCase(), l = q ? world.countries.filter(c => c.n > 1 && c.name.toLowerCase().includes(q)).slice(0, 8) : PICKS.map(n => world.countries[findCountry(world, n)]); $('found').innerHTML = l.map(c => `<button data-do="start" data-v="${world.countries.indexOf(c)}">${esc(c.name)}<small>${c.n} airports</small></button>`).join('') || '<p class="note">No country with two airports matches.</p>'; }
 const startMode = (mode, c) => freeSlot(k => begin(newGame(Game, world, mode, c, 1 + Math.floor(Math.random() * 1e9), profile().has), k, true));
 function begin(game, k, fresh) {
-  closeModal(); view.lift = 0; search = ''; g = game; slot = k; choosing = null; hover = -1; panel = null; connect = drag = undo = null; marks = []; view.attach(g); $('title').hidden = true; $('game').hidden = false; speed = 1; held = 0; saveAt = performance.now() + 15000; g.extra ||= { goal: 0, won: null };
+  closeModal(); view.lift = 0; search = ''; g = game; slot = k; choosing = null; hover = -1; panel = null; connect = drag = undo = null; marks = []; away = false; view.attach(g); $('title').hidden = true; $('game').hidden = false; speed = 1; held = 0; saveAt = performance.now() + 15000; g.extra ||= { goal: 0, won: null };
   g.onEvent = onEvent; g.gain = gain; const pts = g.ports.map(p => [view.pos[p * 2], view.pos[p * 2 + 1]]); if (g.upcoming) pts.push([view.pos[g.upcoming.city * 2], view.pos[g.upcoming.city * 2 + 1]]); if (g.opts.kind === 'two' && fresh) view.flyTo(.6, .33, view.minZ); else view.fit(pts, phone() ? 70 : 150, phone() ? { t: 150, b: 120, l: 0, r: 0 } : undefined);
   const sc = SCENARIOS.find(s => s.id === g.opts.kind); if (fresh === true && sc) modal(`<h2>${sc.name}</h2><p>${sc.text}</p><p class="note">Gold in ${sc.gold} minutes, silver in ${sc.silver}. The clock stops while paused.</p>`, [['Start', closeModal, true]]); refresh(true);
   if (fresh) clearSave(k).catch(() => {}).then(() => { if (g === game) save(); }); // the slot is taken at once, and a game it replaced can't come back as its backup
@@ -210,7 +210,7 @@ const nearCache = new Map(); function near(c) { const k = c + ':' + g.owned.leng
 function refresh(force) {
   if (!g) return; const d = g.date(), net = g.perMin.incomeRate - g.perMin.costRate, wait = g.waiting(); const P = packed(), T = fullTerms(); problems = P.length + T.length;
   put($('stats'), `<button data-do="dock" data-v="money" aria-label="Money: ${money(g.cash)}, ${money(net)} a minute" title="Where the money goes" class="${panel?.kind === 'money' ? 'on' : ''}"><div class="${g.cash < 0 ? 'neg' : ''}"><b class="num">${money(g.cash)}</b><span>${g.cash < 0 ? `bank steps in: ${Math.ceil(60 - g.redTime)} s` : 'cash'}</span></div><div class="${net < 0 ? 'neg' : ''}"><b class="num">${net >= 0 ? '+' : ''}${money(net)}</b><span>a minute</span></div></button><div><b class="num">${short(g.stat.delivered)}</b><span>people flown</span></div><div class="opt"><b class="num">${short(wait)}</b><span>waiting</span></div><div class="opt"><b>${D[d.month]}, year ${d.year}</b><span>${plural(g.ports.length, 'airport')}</span></div>${g.opts.mode === 'relaxed' ? '' : `<div class="stars" role="img" aria-label="${g.stars} of ${g.maxStars} stars">${Array.from({ length: g.maxStars }, (_, i) => star(i < g.stars)).join('')}</div>`}`);
-  put($('speed'), [[0, icon('pause'), 'Pause'], [1, '1×', 'Normal speed'], [2, '2×', 'Double speed'], [4, '4×', 'Four times speed']].map(([v, t, l]) => `<button data-do="speed" data-v="${v}" class="${speed === v ? 'on' : ''}" aria-label="${l}" title="${l}">${t}</button>`).join('') + `<button data-do="menu" aria-label="Menu" title="Menu">${icon('menu')}</button>`);
+  put($('speed'), [[0, icon('pause'), 'Pause'], [1, '1×', 'Normal speed'], [2, '2×', 'Double speed'], [4, '4×', 'Four times speed']].map(([v, t, l]) => `<button data-do="speed" data-v="${v}" class="${(away ? 0 : speed) === v ? 'on' : ''}" aria-label="${l}" title="${l}">${t}</button>`).join('') + `<button data-do="menu" aria-label="Menu" title="Menu">${icon('menu')}</button>`);
   put($('dock'), [['connect', 'link', 'Connect'], ['network', 'list', 'Network'], ['countries', 'globe', 'Countries'], ['office', 'office', 'Head Office'], ['goals', 'flag', 'Goals']].map(([k, i, t]) => `<button data-do="dock" data-v="${k}" class="${(k === 'connect' ? connect : panel?.kind === k) ? 'on' : ''}">${icon(i)}<span>${t}</span>${k === 'network' && problems ? `<i>${problems > 99 ? '99+' : problems}</i>` : ''}</button>`).join(''));
   const A = []; for (const p of g.ports) if (g.crowd[p] > 0 && g.total[p] > g.room(p)) A.push([g.patience() - g.crowd[p], 'bad', 'port', p, `${city(p)} is overcrowded`, `Closes in about ${Math.ceil(g.patience() - g.crowd[p])} s`]); for (const p of g.ports) if (!g.adj[p].length) A.push([100, 'warn', 'port', p, `${city(p)} has no routes`, 'Drag to another airport']); A.sort((a, b) => a[0] - b[0]);
   const S = g.shut; if (S) A.push([S.on ? 20 : 5, S.on ? 'bad' : 'warn', 'port', S.city, S.on ? `${city(S.city)} is shut` : `${city(S.city)} is about to shut`, `${S.on ? 'Opens' : 'Shuts for repairs'} in ${Math.ceil((S.on ? S.to : S.from) - g.time)} s`]); const Q = g.deal; if (Q) A.push([Q.on ? 45 : 15, '', 'deal', '', Q.on ? (Q.kind === 'games' ? `Big match in ${city(Q.city)}` : `Holiday crowds, ${cname(Q.c)}`) : 'Contract offer', Q.on ? `${Q.need ? `${int(Math.min(Q.got, Q.need))} of ${int(Q.need)}, ` : ''}${Math.max(0, Math.ceil(Q.until - g.time))} s left` : `Answer within ${Math.max(0, Math.ceil(Q.until - g.time))} s`]); A.sort((a, b) => a[0] - b[0]);
@@ -221,11 +221,20 @@ function refresh(force) {
   hint();
 }
 function hint() {
-  let t = ''; if (connect) t = connect.from < 0 ? 'Choose the first airport.' : `From ${city(connect.from)}. Now choose where to.`;
+  let t = ''; if (away) t = `Paused while you were away. ${touch.matches ? 'Tap' : 'Click'} anywhere to carry on.`; else if (connect) t = connect.from < 0 ? 'Choose the first airport.' : `From ${city(connect.from)}. Now choose where to.`;
   else if (g.extra.goal === 0 && !g.routeCount && g.ports.length > 1) t = `Drag from ${city(g.ports[0])} to ${city(g.ports[1])} to open your first route.`;
   else if (!pref('told') && g.opts.kind !== 'scenario' && g.routeCount === 1 && g.time < 40 && g.upcoming) t = `Dashed circles are airports about to open. ${city(g.upcoming.city)} is next.`; else if (!pref('told') && g.routeCount > 2) pref('told', 1);
-  const h = $('hint'); h.hidden = !t || (!!panel && phone()); if (t) h.textContent = t;
+  const h = $('hint'); h.hidden = !t || (!away && !!panel && phone()); if (t) h.textContent = t;
 }
+// Clicking into another window pauses. The click, tap or key that comes back only resumes: it never reaches the map or a button under it.
+// `speed` is left alone, so a game the player paused stays paused.
+addEventListener('blur', () => { if (!g || g.over || !speed || modalOpen || away) return; away = true; drag = down = pinch = null; ptr.clear(); refresh(true); });
+const resume = () => { away = false; last = 0; refresh(true); };
+let returning = false; for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click']) addEventListener(t, e => {
+  if (t === 'pointerdown' && e.isPrimary) returning = away && !!g; if (!returning || (t === 'click' && !e.detail)) return; // a click without a pointer comes from the keyboard
+  e.stopImmediatePropagation(); if (t === 'pointerup' && away) resume(); if (t === 'click') { e.preventDefault(); returning = false; }
+}, true);
+addEventListener('keydown', e => { if (!away || !g || e.ctrlKey || e.metaKey || e.altKey || ['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return; resume(); if (e.target.tagName !== 'INPUT') { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 document.addEventListener('click', e => { const m = e.target.closest('[data-m]'); if (m) { play('tap'); $('modal')._b[+m.dataset.m][1](); return; } const b = e.target.closest('[data-do]'); if (!b || b.disabled) return; ACT[b.dataset.do]?.(b.dataset.v); if (e.detail) b.blur(); refresh(true); });
 $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const d = JSON.parse(await f.text()), game = Game.load(world, d); if (d.know && fresh(d.know).runs > profile().runs) pref('know', fresh(d.know)); if (d.best) { const b = pref('best') || {}; for (const s of SCENARIOS) if (d.best[s.id] > 0 && !(b[s.id] <= d.best[s.id])) b[s.id] = d.best[s.id]; pref('best', b); } if (g) await save(); await freeSlot(k => { begin(game, k, 'loaded'); toast('Backup loaded.'); }); } catch (err) { no(err instanceof SyntaxError ? 'That file isn’t a save.' : err.message); } };
 
@@ -261,11 +270,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) save(
 let goalAt = 0, gainAt = 0, savesDone = 0; export const perf = { frames: [], sim: 0, draw: 0, ui: 0 }; window.airlinePerf = perf;
 function frame(now) {
   requestAnimationFrame(frame); if (document.hidden) return; if (now - last < 12.5 && last) return; const dt = Math.min(.1, (now - (last || now)) / 1000); if (last) { perf.frames.push(now - last); if (perf.frames.length > 1200) perf.frames.shift(); } last = now; let t0 = performance.now();
-  if (g && speed && !modalOpen && !g.over) { held += dt * speed; let n = 0; while (held >= TICK && n++ < 8 && performance.now() - t0 < 7) { /* a slow computer runs the clock slower rather than stuttering */ g.step(); held -= TICK; if (g.over) break; } if (held > TICK) held = TICK; }
+  if (g && speed && !away && !modalOpen && !g.over) { held += dt * speed; let n = 0; while (held >= TICK && n++ < 8 && performance.now() - t0 < 7) { /* a slow computer runs the clock slower rather than stuttering */ g.step(); held -= TICK; if (g.over) break; } if (held > TICK) held = TICK; }
   let t1 = performance.now(); perf.sim = perf.sim * .95 + (t1 - t0) * .05;
   view.glide(dt); view.draw(now, g && !g.over ? Math.min(TICK, held) : 0, { hover: panel?.kind === 'country' ? panel.id : hover, port: panel?.kind === 'port' ? panel.id : connect?.from >= 0 ? connect.from : null, route: panel?.kind === 'route' ? g?.routes[panel.id] : null, drag, countryOrder, marks, still: calmMotion.matches });
   let t2 = performance.now(); perf.draw = perf.draw * .95 + (t2 - t1) * .05; if (!g) return;
-  if (now - slowUI > 250) { slowUI = now; refresh(); perf.ui = perf.ui * .9 + (performance.now() - t2) * .1; if ([...g.ports].some(p => g.crowd[p] > g.patience() * .5) && speed && !modalOpen) play('warn'); }
+  if (now - slowUI > 250) { slowUI = now; refresh(); perf.ui = perf.ui * .9 + (performance.now() - t2) * .1; if ([...g.ports].some(p => g.crowd[p] > g.patience() * .5) && speed && !away && !modalOpen) play('warn'); }
   if (now - gainAt > 900) { gainAt = now; flushGains(now); }
   if (now - goalAt > 1000 && !modalOpen) { goalAt = now; const r = checkGoals(g); if (r?.goal) { play('goal'); bankNow(); toast(`Goal done: ${r.goal.text}.${r.goal.reward ? ` You earned ${money(r.goal.reward)}.` : ''}`); } if (r?.won) { play('goal'); const best = pref('best') || {}, m = g.extra.won, was = best[r.won.id]; if (!was || m < was) { best[r.won.id] = m; pref('best', best); } modal(`<h2>${r.won.name}: ${r.medal}</h2><p>Done in ${m.toFixed(1)} minutes.${was ? ` Your best was ${was.toFixed(1)}.` : ''}</p>`, [['Keep playing', closeModal, true], ['Scenarios', () => { titleTab = 'sc'; showTitle(); }]]); } }
   if (now > saveAt && !g.over) { saveAt = now + (g.ports.length > 150 ? 60000 : 20000); save(++savesDone % 3 === 0); }
