@@ -31,7 +31,7 @@
 - **Screens:** final destinations at each airport, Shortcuts list, money panel, three save slots. Saves from the first release move into slots by themselves.
 - Checked: 24 rules tests, `tools/slots.mjs` and `tools/late.mjs` at both sizes, `tools/paths.mjs`. In 108 simulated 12-minute starts over 12 countries, 5 were lost, all by careless players. Careless and slow careers still end at 16 to 21 minutes. Not checked: frame rate in the browser after this change (rules and lists were timed at 500 airports and are quick).
 
-## Fixed 25 December 2026 (not published yet)
+## Fixed 25 December 2026 (published 2026-12-25)
 - Clicking into another window pauses. The click, tap or key that comes back only resumes. `tools/away.mjs [phone]` checks it with a made-up blur event, not a real window switch.
 
 ## Rough or next
