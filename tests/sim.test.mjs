@@ -66,3 +66,15 @@ test('an ignored airport closes, and five closures end a career but not a relaxe
   assert.equal(run('career').over, 'crowds'); const g = run('relaxed'); assert.equal(g.over, null); assert.ok(g.stat.closures > 5);
 });
 test('every country limit is respected', () => { const g = new Game(world, { start: C('Madagascar'), mode: 'relaxed' }); for (let i = 0; i < 12000; i++) g.step(); assert.equal(g.ports.length, 11); assert.equal(g.upcoming, null); });
+test('airports waiting for the Route planner are remembered in a save, and worked out for older saves', () => {
+  const g = new Game(world, { start: C('Japan'), cash: 1e9, noEvents: true }), saved = g => JSON.parse(JSON.stringify(g.save())); assert.ok(g.buyOffice('mPlan')); assert.deepEqual(g.planSoon, g.ports); assert.ok(g.planSoon.length);
+  assert.deepEqual(Game.load(world, saved(g)).planSoon, g.planSoon); const old = saved(g); delete old.planSoon; assert.deepEqual(Game.load(world, old).planSoon, g.planSoon);
+  g.planSoon.length = 0; assert.deepEqual(Game.load(world, saved(g)).planSoon, []); const none = new Game(world, { start: C('Japan') }); assert.ok(!Game.load(world, saved(none)).planSoon);
+});
+test('undoing a route puts people in the air back where they boarded; closing one sets them down at the far end', () => {
+  for (const back of [true, false]) {
+    const g = new Game(world, { start: C('Japan'), cash: 1e6, openEvery: 1e9, noEvents: true }), [a, b] = g.ports, r = g.addRoute(a, b), p = g.pl[0]; g.add(a, b, 5, 500); g.stat.made += 5;
+    for (let i = 0; i < 2000 && !(p.n && !p.st); i++) g.step(); assert.ok(p.n && !p.st, 'in the air with people aboard'); const from = p.dir ? b : a, n = p.n, home = g.total[from], done = g.stat.delivered, all = people(g);
+    g.removeRoute(r, back); assert.equal(g.stat.delivered, done + (back ? 0 : n)); assert.equal(g.total[from], home + (back ? n : 0)); assert.equal(people(g), all);
+  }
+});
